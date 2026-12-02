@@ -51,4 +51,8 @@ with sync_playwright() as p:
     a.click('[data-dlgclose]')
     a.set_viewport_size({'width': 1366, 'height': 800}); a.evaluate(E, "location.hash='#/visits'"); a.wait_for_timeout(300)
     ok(a.is_visible('.proto') and a.evaluate("getComputedStyle(document.querySelector('aside')).height") == '800px', 'laptop: side menu and help line unchanged')
+    # home-screen app (2 Dec 2026): manifest + icons, so phones can add Tatva CRM like an app
+    man = a.evaluate("fetch(document.querySelector('link[rel=manifest]').href).then(r => r.json())")
+    ok(man['name'] == 'Tatva CRM' and man['display'] == 'standalone' and len(man['icons']) == 2, 'home-screen app: manifest is there')
+    ok(all(a.evaluate(f"fetch('{u}').then(r => r.ok && r.headers.get('content-type').includes('image'))") for u in ['/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.png']), 'home-screen app: icons load')
     print('ERRORS', errs)

@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tatva CRM · Files</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#8a5a2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tatva CRM">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 :root{
   --bg:#f6f5f2;--panel:#ffffff;--ink:#1f1e1b;--ink2:#5d5b55;--ink3:#8d8a82;--line:#e4e1da;--line2:#d3cfc6;
@@ -241,6 +249,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 @media (max-width:900px){
   aside{position:sticky!important;top:0;z-index:40;background:rgba(255,255,255,.94);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);box-shadow:0 1px 0 var(--line),0 6px 18px rgba(60,40,20,.05)}
   .brand{padding:2px 4px 8px}.brand span{display:none}
+  aside{padding-top:max(10px,env(safe-area-inset-top))!important}
   .nav{scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-right:24px}
   .nav::-webkit-scrollbar{display:none}
   .nav a{border-radius:999px;padding:7px 12px;min-height:36px}
@@ -2278,13 +2287,13 @@ function showImport(user) {
   const L = document.getElementById('login'); const bm = document.getElementById('bootMsg'); if (bm) bm.remove(); L.hidden = false;
   if (user.role !== 'Super admin') { L.innerHTML = `<form><h1>Almost ready</h1><p>The sheet data has not been loaded yet. Ask the Super admin to load it, then refresh this page.</p><button class="btn" type="button" onclick="location.reload()">Refresh</button></form>`; return; }
   L.innerHTML = `<form id="impForm"><div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><div class="brand-mark">T</div><b>Tatva CRM</b></div>
-    <h1>Load your sheet data</h1><p>One last step, done only once. Choose the file <b>tatva-data.json</b> (it is in your Downloads folder).</p>
+    <h1>Load your sheet data</h1><p>One last step, done only once. Choose the file <b>tatva-data.json</b>, or a backup file downloaded from Admin → Backups (tatva-crm-backup-….json).</p>
     <label>Data file<input type="file" id="impFile" accept=".json,application/json" required></label>
     <div class="err" id="impErr"></div><button class="btn primary" type="submit">Load data</button></form>`;
   document.getElementById('impForm').addEventListener('submit', async e => {
     e.preventDefault(); const f = document.getElementById('impFile').files[0]; const btn = e.target.querySelector('button'); const er = document.getElementById('impErr');
     if (!f) return; btn.disabled = true; btn.textContent = 'Loading…';
-    try { const records = JSON.parse(await f.text()); const r = await api('/api/import', {body: {records}}); btn.textContent = r.records + ' records loaded'; setTimeout(() => location.reload(), 800); }
+    try { const j = JSON.parse(await f.text()); const records = Array.isArray(j) ? j : j && j.records; const r = await api('/api/import', {body: {records}}); btn.textContent = r.records + ' records loaded'; setTimeout(() => location.reload(), 800); }
     catch (err) { er.textContent = err.message.includes('JSON') ? 'This is not the Tatva data file.' : err.message; btn.disabled = false; btn.textContent = 'Load data'; }
   });
 }
