@@ -52,6 +52,7 @@ with sync_playwright() as p:
     ok(chq_vis() == 0, 'pencil: cheque boxes hidden while Booking mode is UPI')
     a.select_option(".dlg label:has-text('Booking mode') select", 'Cheque'); a.wait_for_timeout(100)
     ok(chq_vis() == 3, 'they appear when Booking mode is changed to Cheque')
+    a.select_option(".dlg label:has-text('Cheque name') select[data-chqpick]", '__other'); a.wait_for_timeout(100) # Other → type the name
     for lab, val in [('Cheque name', 'Folder Test'), ('Cheque number', '004512'), ('Bank name', 'HDFC')]:
         a.fill(f"xpath=//div[@class='dlg' or contains(@class,'dlg ')]//label[starts-with(normalize-space(.), '{lab}')]//input", val)
     a.click('[data-dlgok]'); a.wait_for_timeout(1000); reload(h)

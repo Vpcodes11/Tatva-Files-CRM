@@ -38,7 +38,7 @@ with sync_playwright() as p:
 
     # Book with cheque: booking + its payment keep the cheque details; folder row shows them
     a.click('.acts [data-flow=book]'); a.fill('#fb_final', '1000000'); a.fill('#fb_amt', '50000'); a.select_option('#fb_mode', 'Cheque'); a.wait_for_timeout(80)
-    a.fill('#fb_mode_payName', 'Mode Test'); a.fill('#fb_mode_payRef', '556677'); a.fill('#fb_mode_payBank', 'HDFC'); a.click('[data-dlgok]'); a.wait_for_timeout(1500); reload(h)
+    a.select_option('[data-chqpick=fb_mode_payName]', '__other'); a.fill('#fb_mode_payName', 'Mode Test'); a.fill('#fb_mode_payRef', '556677'); a.fill('#fb_mode_payBank', 'HDFC'); a.click('[data-dlgok]'); a.wait_for_timeout(1500); reload(h)
     bk = q(f"(() => {{ const b = D.bookings.find(x => x.cid === '{cid}'); const p = clientPayments('{cid}').find(x => /^Booking amount/.test(x.text)); return [b.payName, b.payRef, b.payBank, p.payRef, p.payBank]; }})()")
     ok(bk == ['Mode Test', '556677', 'HDFC', '556677', 'HDFC'], 'cheque details saved on the booking and its payment: %s' % bk)
     ok(all(x in q("document.querySelector('.pcols').innerText") for x in ['Cheque name', 'Cheque number', '556677', 'HDFC']), 'folder: cheque row under Booking')

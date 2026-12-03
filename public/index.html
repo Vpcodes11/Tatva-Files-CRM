@@ -969,7 +969,11 @@ document.addEventListener('click', e => {
         lab.style.display = ds[x.f] ? '' : 'none'; if (ds[x.f]) lab.childNodes[0].textContent = ds[x.f];
         const cash = cashTaker($('#' + mf.nm).value, x.f); // Cash: "Received by" = drop-down of agents; other modes: a text box
         if (cash && inp.tagName !== 'SELECT') { const v = inp.value; inp.outerHTML = agentSelect(x.nm, '', v); }
-        else if (!cash && inp.tagName === 'SELECT' && x.f === 'payName') { const v = inp.value; inp.outerHTML = `<input id="${x.nm}" value="${esc(v)}">`; } });
+        else if (!cash && inp.tagName === 'SELECT' && x.f === 'payName') { const v = inp.value; inp.outerHTML = `<input id="${x.nm}" value="${esc(v)}">`; }
+        // Cheque: a picker (Anjanee / Tradeprop / Other) in front of the name box
+        inp = $('#' + x.nm); const pk = lab.querySelector('[data-chqpick]'), chq = chequeFor($('#' + mf.nm).value, x.f);
+        if (chq && !pk) { inp.insertAdjacentHTML('beforebegin', chequePickHtml(x.nm, inp.value)); inp.style.marginTop = '6px'; inp.placeholder = 'Name on the cheque'; inp.style.display = inp.value && !CHEQUE_NAMES.includes(inp.value) ? '' : 'none'; }
+        else if (!chq && pk) { pk.remove(); inp.style.display = ''; inp.style.marginTop = ''; } });
       Object.keys(ds).forEach(f => { const x = dets.find(d => d.f === f); if (x) { const lab = $('#' + x.nm).closest('label'); lab.parentNode.appendChild(lab); } }); }; // in the mode's own order
     $('#' + mf.nm).addEventListener('change', () => sync(true)); sync(false); });
   // MOU: the Payment plan and the six MOU boxes are shown but locked (greyed out) until the MOU switch is on
@@ -1256,8 +1260,19 @@ document.addEventListener('click', e => { const b = e.target.closest && e.target
 function renderDet(sel) {
   const row = sel.closest('.g2') || sel.parentNode; let box = row.querySelector(':scope > .mdet[data-for="' + sel.id + '"]');
   if (!box) { box = document.createElement('div'); box.className = 'g2 mdet'; box.dataset.for = sel.id; box.style.gridColumn = '1/-1'; row.appendChild(box); }
-  box.innerHTML = detailsFor(sel.value).map(([f, l, ph]) => `<label>${esc(l)}${cashTaker(sel.value, f) ? agentSelect(`${sel.id}_${f}`, f) : `<input id="${sel.id}_${f}" data-f="${f}" placeholder="${esc(ph)}">`}</label>`).join('');
+  box.innerHTML = detailsFor(sel.value).map(([f, l, ph]) => `<label>${esc(l)}${cashTaker(sel.value, f) ? agentSelect(`${sel.id}_${f}`, f) : chequeFor(sel.value, f) ? chequePicker(`${sel.id}_${f}`, f) : `<input id="${sel.id}_${f}" data-f="${f}" placeholder="${esc(ph)}">`}</label>`).join('');
 }
+// Cheque → "Cheque name": Anjanee Infraspace / Tradeprop Realty Pvt. Ltd. / Other (type any other name). The typed or
+// chosen name is kept in the normal text box (hidden unless Other), so saving works the same as before.
+const CHEQUE_NAMES = ['Anjanee Infraspace', 'Tradeprop Realty Pvt. Ltd.'];
+const chequeFor = (mode, f) => f === 'payName' && /cheque/i.test(String(mode || ''));
+const chequePickHtml = (id, cur) => { const other = !!cur && !CHEQUE_NAMES.includes(cur);
+  return `<select data-chqpick="${id}"><option value="">Choose who the cheque is for</option>${CHEQUE_NAMES.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="__other"${other ? ' selected' : ''}>Other (type the name)</option></select>`; };
+const chequePicker = (id, f, cur = '') => `${chequePickHtml(id, cur)}<input id="${id}"${f ? ` data-f="${f}"` : ''} value="${esc(cur)}" placeholder="Name on the cheque" style="margin-top:6px;${cur && !CHEQUE_NAMES.includes(cur) ? '' : 'display:none'}">`;
+document.addEventListener('change', e => { const pk = e.target.closest && e.target.closest('[data-chqpick]'); if (!pk) return;
+  const inp = document.getElementById(pk.dataset.chqpick); if (!inp) return;
+  if (pk.value === '__other') { inp.style.display = ''; if (CHEQUE_NAMES.includes(inp.value)) inp.value = ''; inp.focus(); }
+  else { inp.style.display = 'none'; inp.value = pk.value; } });
 // Cash → "Received by" is a drop-down of every agent (the agent list grows by itself when a new agent is added).
 const cashTaker = (mode, f) => f === 'payName' && /^cash$/i.test(String(normMode(mode) || ''));
 const agentSelect = (id, f, cur) => { const list = OPTS.agents; const all = cur && !list.includes(cur) ? [cur, ...list] : list;
