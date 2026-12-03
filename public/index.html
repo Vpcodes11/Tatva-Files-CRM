@@ -39,9 +39,9 @@ main{padding:20px 28px 60px;min-width:0}
 .search{flex:1;max-width:480px;position:relative}
 .search input{width:100%;padding:9px 12px 9px 36px;border:1px solid var(--line2);border-radius:9px;background:var(--panel)}
 .search .ico{position:absolute;left:12px;top:11px;color:var(--ink3)}
-.results{position:absolute;top:42px;left:0;right:0;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.08);z-index:5;max-height:380px;overflow:auto}
+.results{position:absolute;top:42px;left:0;right:0;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.08);z-index:60;max-height:380px;overflow:auto}
 .results a{display:flex;gap:10px;padding:9px 12px;text-decoration:none;cursor:pointer;border-bottom:1px solid var(--line)}
-.results a:hover{background:var(--bg)}
+.results a:hover,.results a.sel{background:var(--bg)}
 .results small{color:var(--ink3);margin-left:auto}
 .role{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin-left:auto}
 .role select{padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);font-weight:600}
@@ -391,7 +391,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
     <div class="topbar">
       <div class="search">
         <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="q" placeholder="Search client name, phone or plot number" autocomplete="off">
+        <input id="q" placeholder="Search client or visitor name, phone or plot number" autocomplete="off">
         <div class="results" id="results" hidden></div>
       </div>
       <div class="who" id="who"></div>
@@ -2233,15 +2233,44 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) close
 window.addEventListener('hashchange', () => { closePop(); closeDlg(); showAdd = null; confirmReset = false; render(); window.scrollTo(0, 0); });
 
 // ---------- global search ----------
+// Finds clients (name, other names, phone, plot), plots ("109", "plot 109") and site visits not yet in a folder
+// (name, phone). Phone numbers match however they are typed: spaces, dashes, +91 / 91 / 0 in front.
+// Enter opens the first (or highlighted) result; ↑ ↓ move; Esc closes.
 const q = $('#q'), res = $('#results');
-q.addEventListener('input', () => {
-  const s = q.value.trim().toLowerCase(); if (!s) { res.hidden = true; return; }
-  const digits = s.replace(/\D/g, ''); const hits = [];
-  if (D.plots[s]) hits.push([`Plot ${s}`, plotClass(D.plots[s])[1], '#/plot/' + s]);
-  D.clients.forEach(c => { if (c.name.toLowerCase().includes(s) || c.otherNames.some(n => n.toLowerCase().includes(s)) || (digits.length >= 4 && (c.phone || '').includes(digits)) || c.plots.includes(s)) hits.push([c.name, (c.plots.length ? 'Plot ' + c.plots.filter(p => D.plots[p]).join(', ') : '') + (c.phone ? ' · ' + c.phone : ''), '#/client/' + c.id]); });
-  const vsr = visitSrs(); D.visits.forEach(v => { if (!v.client && ((v.name || '').toLowerCase().includes(s) || (digits.length >= 4 && (v.phone || '').includes(digits)))) hits.push([v.name || 'Visitor', 'Site visit · ' + visitSrLabel(v, vsr) + ' · ' + (v.phone || ''), '#/visit/' + v.id]); });
-  res.innerHTML = hits.slice(0, 12).map(h => `<a data-go="${h[2]}"><b>${esc(h[0])}</b><small>${esc(h[1])}</small></a>`).join('') || '<div class="muted" style="padding:10px 12px">No matches</div>';
+const phoneDigits = x => { let d = String(x || '').replace(/\D/g, ''); if (d.length > 10 && /^(91|0)/.test(d)) d = d.replace(/^(91|0+)/, ''); return d; };
+function searchHits(raw) {
+  const s = raw.trim().toLowerCase(); if (!s) return [];
+  const plotQ = s.replace(/^plot\s*(no\.?)?\s*/, '').trim(), digits = phoneDigits(s), isPhone = digits.length >= 4 && /^[\d\s+\-()]+$/.test(s);
+  const words = s.split(/\s+/).filter(Boolean), nameHit = n => { const t = String(n || '').toLowerCase(); return !!t && words.every(w => t.includes(w)); };
+  const hits = [], seen = new Set(), add = (k, h) => { if (!seen.has(k)) { seen.add(k); hits.push(h); } };
+  if (D.plots[plotQ]) add('p' + plotQ, [`Plot ${plotQ}`, plotClass(D.plots[plotQ])[1] + (plotOwner[plotQ] && clientById[plotOwner[plotQ]] ? ' · ' + clientById[plotOwner[plotQ]].name : ''), '#/plot/' + encodeURIComponent(plotQ)]);
+  D.clients.forEach(c => {
+    const plots = c.plots || [];
+    if (nameHit(c.name) || (c.otherNames || []).some(nameHit) || (isPhone && phoneDigits(c.phone).includes(digits)) || plots.includes(plotQ))
+      add('c' + c.id, [c.name || 'Client', 'Client · ' + clientStatus(c)[0] + (plots.length ? ' · Plot ' + plots.filter(p => D.plots[p]).join(', ') : '') + (c.phone ? ' · ' + c.phone : ''), '#/client/' + c.id]);
+  });
+  const vsr = visitSrs();
+  D.visits.forEach(v => { if (v.client && clientById[v.client]) return; // a visit in a folder is found through its client
+    if (nameHit(v.name) || (isPhone && phoneDigits(v.phone).includes(digits)))
+      add('v' + v.id, [v.name || 'Visitor', 'Site visit · ' + vStatus(v)[0] + ' · ' + visitSrLabel(v, vsr) + (v.phone ? ' · ' + v.phone : ''), '#/visit/' + v.id]); });
+  return hits;
+}
+let hitSel = 0;
+const showHits = () => {
+  const s = q.value.trim(); if (!s) { res.hidden = true; return; }
+  let hits = []; try { hits = searchHits(s); } catch (e) { console.error(e); }
+  hitSel = 0;
+  res.innerHTML = hits.slice(0, 15).map((h, i) => `<a data-go="${h[2]}" class="${i ? '' : 'sel'}"><b>${esc(h[0])}</b><small>${esc(h[1])}</small></a>`).join('') + (hits.length > 15 ? `<div class="muted" style="padding:8px 12px;font-size:12.5px">${hits.length - 15} more: type more of the name or number</div>` : '') || '<div class="muted" style="padding:10px 12px">No client, plot or site visit matches</div>';
   res.hidden = false;
+};
+q.addEventListener('input', showHits);
+q.addEventListener('focus', () => { if (q.value.trim()) showHits(); });
+q.addEventListener('keydown', e => {
+  const items = [...res.querySelectorAll('a')];
+  if (e.key === 'Escape') { res.hidden = true; q.blur(); return; }
+  if (!items.length || res.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hitSel = (hitSel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((a, i) => a.classList.toggle('sel', i === hitSel)); items[hitSel].scrollIntoView({block: 'nearest'}); }
+  if (e.key === 'Enter') { e.preventDefault(); location.hash = items[hitSel].dataset.go; res.hidden = true; q.value = ''; q.blur(); }
 });
 document.addEventListener('click', e => { if (!e.target.closest('.search')) res.hidden = true; else if (e.target.closest('[data-go]')) { res.hidden = true; q.value = ''; } });
 renderWho();
