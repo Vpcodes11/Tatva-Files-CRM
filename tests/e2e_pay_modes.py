@@ -21,7 +21,7 @@ with sync_playwright() as p:
     go('#/visits'); a.click('[data-addvisit]'); a.fill('#nv_name', 'Mode Test'); a.fill('#nv_phone', '9777700001'); a.click('.chips[data-group=agents] .chip >> nth=0'); a.click('[data-chip=Hold]')
     pl = q("freePlots()[0].no"); a.select_option('#nv_plot', pl); a.select_option('#nv_hmode', 'Cash'); a.wait_for_timeout(100)
     ok(boxes('nv_hmode') == ['Received by', 'Receipt no.'], 'hold paid in Cash: Received by / Receipt no.')
-    a.fill('#nv_hmode_payName', 'Sahil Bhai'); a.click('[data-dlgok]'); a.wait_for_timeout(1500)
+    a.select_option('#nv_hmode_payName', 'Sahil Bhai'); a.click('[data-dlgok]'); a.wait_for_timeout(1500)
     cid = q("D.clients.find(c => c.phone === '9777700001').id"); h = f'#/client/{cid}'; reload(h)
     ok(q(f"clientPayments('{cid}')[0].payName") == 'Sahil Bhai', 'cash hold saved who received it')
     a.click('[data-flow=pay]'); a.wait_for_timeout(200)
