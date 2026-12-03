@@ -679,7 +679,28 @@ const clientNotes = c => {
   D.notes.filter(n => n.client === c.id && n.text).forEach(n => out.push({date: n.date || null, text: n.text, kind: n.kind || 'Call', by: n.by, note: n}));
   return out.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (!!a.note - !!b.note) || ((a.note || {}).sr || 0) - ((b.note || {}).sr || 0));
 };
-const clientRemark = c => { const n = clientNotes(c); return n.length ? n[n.length - 1] : null; };
+// One "latest remark" rule everywhere (owner, Dec 2026): the newest thing anybody wrote about the client — the site visit
+// note and its FU follow-ups, the note written when a plot was put on hold, and every "+ Add remark". Same date: the
+// later kind of entry wins (visit < hold < remark), then the order it was written in.
+const visitEntries = v => { const out = [], before = [];
+  String(v.remark || '').split(' · ').map(x => x.trim()).filter(Boolean).forEach(x => { const m = FU_RE.exec(x);
+    if (m) out.push({date: m[2] ? `20${m[4]}-${m[3]}-${m[2]}` : (v.date || null), text: (m[5] || '').trim(), kind: 'FU' + m[1], fu: +m[1], visit: v});
+    else if (!out.length) before.push(x); else out[out.length - 1].text += ' · ' + x; });
+  if (before.length) out.unshift({date: v.date || null, text: before.join(' · '), kind: 'Visit', fu: 0, visit: v});
+  return out.filter(e => e.text && e.text !== '—'); };
+const RANK = e => e.visit ? 0 : e.hold ? 1 : 2;
+const newest = list => list.map((e, i) => [e, i]).sort((a, b) => String(a[0].date || '').localeCompare(String(b[0].date || '')) || RANK(a[0]) - RANK(b[0]) || a[1] - b[1]).map(x => x[0]).pop() || null;
+const clientRemark = c => newest([...D.visits.filter(v => v.client === c.id).flatMap(visitEntries), ...clientNotes(c)]);
+// Site visits list: a visit in a client folder shows the client's latest remark (hold note, call remark…), otherwise its own
+const visitRemark = v => v.client && clientById[v.client] ? clientRemark(clientById[v.client]) : newest(visitEntries(v));
+const SHORT_KIND = {'At hold': 'Hold', 'Payment call': 'Pay call', 'Meeting / office visit': 'Meeting'};
+function latestRemarkHtml(v) {
+  const r = visitRemark(v);
+  if (!r || r.visit === v) return remarkHtml(v.remark); // its own visit note / follow-up: shown as before
+  const d = r.date ? (([y, m, dd]) => `${+dd} ${MONTHS[+m - 1] || m} ${String(y).slice(2)}`)(String(r.date).split('-')) : '';
+  const tag = r.fu ? `<span class="fu f${r.fu}">FU${r.fu}</span>` : `<span class="fu f0">${esc(SHORT_KIND[r.kind] || r.kind)}</span>`;
+  return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + r.date : '') + ': ' + r.text)}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(r.text)}</div></div>`;
+}
 const lastHoldBooking = c => c.bookings.map(id => bookingById[id]).filter(b => b.holdDate || b.holdAmount).sort((a, b) => String(a.holdDate || '').localeCompare(String(b.holdDate || ''))).pop() || null;
 const clientDate = c => { const ds = c.bookings.map(id => bookingById[id]).flatMap(b => [b.holdDate, b.dpDate, b.bookingDate]).filter(d => d && /^\d{4}-\d\d-\d\d/.test(d)).sort(); return ds.length ? ds[ds.length - 1] : null; };
 // Booking money. Refund only applies to a lapsed hold. Down payment (DP) can come in several instalments: each one is a
@@ -1129,7 +1150,7 @@ V.visits = () => {
     {k: 'phone', label: 'Phone', nofilter: true, get: v => v.phone, cell: v => ed('visits', v, 'phone')},
     {k: 'by', label: 'Agent', get: v => v.by, multi: v => agentsOf(v.by), cell: v => ed('visits', v, 'by', 'select', 'agents')},
     {k: 'status', label: 'Status', order: VISIT_STATUSES, get: v => vStatus(v)[0], cell: v => ed('visits', v, 'status', 'select', 'visitStatus', `<span class="badge ${vStatus(v)[1]}">${vStatus(v)[0]}</span>`)},
-    {k: 'remark', label: 'Remark', nofilter: true, get: v => v.remark, cell: v => `<div class="rcell">${remarkHtml(v.remark)}<button type="button" class="addq" data-fu="${esc(v.id)}" title="Add a follow-up (FU1–FU4) to this visit">+ FU</button></div>`}
+    {k: 'remark', label: 'Remark', nofilter: true, get: v => v.remark, cell: v => `<div class="rcell">${latestRemarkHtml(v)}<button type="button" class="addq" data-fu="${esc(v.id)}" title="Add a follow-up (FU1–FU4) to this visit">+ FU</button></div>`}
   ];
   const lapsedVisits = D.visits.filter(isLapsedVisit);
   const noVisit = D.clients.filter(c => clientLapsed(c) && !D.visits.some(v => v.client === c.id)).length;
