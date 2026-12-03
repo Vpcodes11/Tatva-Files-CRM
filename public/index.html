@@ -2255,19 +2255,26 @@ const phoneDigits = x => { let d = String(x || '').replace(/\D/g, ''); if (d.len
 function searchHits(raw) {
   const s = raw.trim().toLowerCase(); if (!s) return [];
   const plotQ = s.replace(/^plot\s*(no\.?)?\s*/, '').trim(), digits = phoneDigits(s), isPhone = digits.length >= 4 && /^[\d\s+\-()]+$/.test(s);
-  const words = s.split(/\s+/).filter(Boolean), nameHit = n => { const t = String(n || '').toLowerCase(); return !!t && words.every(w => t.includes(w)); };
-  const hits = [], seen = new Set(), add = (k, h) => { if (!seen.has(k)) { seen.add(k); hits.push(h); } };
+  // names: simple and forgiving — apostrophes, dots, dashes and spaces are ignored ("pooja maam" finds "Pooja Ma'am",
+  // "rashmikantbhai" finds "Rashmikant Bhai"); a name matching only some of the words still shows, after the full matches
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9\u0900-\u0aff\s]/g, '').replace(/\s+/g, ' ').trim();
+  const qn = norm(s), words = qn.split(' ').filter(w => w.length > 1 || qn.length === 1), qflat = qn.replace(/ /g, '');
+  const nameScore = n => { const t = norm(n); if (!t || !qn) return 0; const flat = t.replace(/ /g, '');
+    if (flat.includes(qflat)) return 100; const k = words.filter(w => t.includes(w)).length, part = words.filter(w => w.length >= 3 && t.includes(w)).length;
+    return k === words.length ? 50 : part ? part * 10 / words.length : 0; }; // all words / some (3+ letter) words
+  const nameHit = n => nameScore(n) > 0;
+  const hits = [], seen = new Set(), add = (k, h, score = 100) => { if (!seen.has(k)) { seen.add(k); h.score = score; hits.push(h); } };
   if (D.plots[plotQ]) add('p' + plotQ, [`Plot ${plotQ}`, plotClass(D.plots[plotQ])[1] + (plotOwner[plotQ] && clientById[plotOwner[plotQ]] ? ' · ' + clientById[plotOwner[plotQ]].name : ''), '#/plot/' + encodeURIComponent(plotQ)]);
   D.clients.forEach(c => {
     const plots = c.plots || [];
-    if (nameHit(c.name) || (c.otherNames || []).some(nameHit) || (isPhone && phoneDigits(c.phone).includes(digits)) || plots.includes(plotQ))
-      add('c' + c.id, [c.name || 'Client', 'Client · ' + clientStatus(c)[0] + (plots.length ? ' · Plot ' + plots.filter(p => D.plots[p]).join(', ') : '') + (c.phone ? ' · ' + c.phone : ''), '#/client/' + c.id]);
+    const sc = (isPhone && phoneDigits(c.phone).includes(digits)) || plots.includes(plotQ) ? 100 : Math.max(nameScore(c.name), ...(c.otherNames || []).map(nameScore));
+    if (sc > 0) add('c' + c.id, [c.name || 'Client', 'Client · ' + clientStatus(c)[0] + (plots.length ? ' · Plot ' + plots.filter(p => D.plots[p]).join(', ') : '') + (c.phone ? ' · ' + c.phone : ''), '#/client/' + c.id], sc);
   });
   const vsr = visitSrs();
   D.visits.forEach(v => { if (v.client && clientById[v.client]) return; // a visit in a folder is found through its client
-    if (nameHit(v.name) || (isPhone && phoneDigits(v.phone).includes(digits)))
-      add('v' + v.id, [v.name || 'Visitor', 'Site visit · ' + vStatus(v)[0] + ' · ' + visitSrLabel(v, vsr) + (v.phone ? ' · ' + v.phone : ''), '#/visit/' + v.id]); });
-  return hits;
+    const sc = isPhone && phoneDigits(v.phone).includes(digits) ? 100 : nameScore(v.name);
+    if (sc > 0) add('v' + v.id, [v.name || 'Visitor', 'Site visit · ' + vStatus(v)[0] + ' · ' + visitSrLabel(v, vsr) + (v.phone ? ' · ' + v.phone : ''), '#/visit/' + v.id], sc); });
+  return hits.map((h, i) => [h, i]).sort((a, b) => (b[0].score - a[0].score) || (a[1] - b[1])).map(x => x[0]); // best matches first, otherwise keep the order
 }
 let hitSel = 0;
 const showHits = () => {

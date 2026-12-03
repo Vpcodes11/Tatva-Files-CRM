@@ -28,6 +28,14 @@ with sync_playwright() as p:
     r, _ = search('plot ' + plot); ok(r and r[0].startswith('Plot ' + plot), '"plot %s" works too' % plot)
     old = q("D.clients.find(c => c.otherNames && c.otherNames.length && c.phone).name")
     r, _ = search(old.split()[0]); ok(any(old in x for x in r), 'old sheet client found by name (%s)' % old)
+    # simple, forgiving names (owner: "pooja maam" must find "Pooja Ma'am")
+    q("(() => { const v = D.visits.find(v => !v.client); v.name = \"Pooja Ma'am\"; })()")
+    for t in ['pooja maam', 'Pooja Maam', 'poojamaam', 'pooja ma am', "pooja ma'am", 'maam pooja']:
+        r, _ = search(t)
+        if not any("Pooja Ma'am" in x for x in r): ok(False, f'"{t}" finds Pooja Ma\'am: {r[:2]}')
+    ok(True, 'apostrophes, spaces and word order do not matter ("pooja maam" finds "Pooja Ma\'am")')
+    r, _ = search('pooja madam'); ok(any("Pooja Ma'am" in x for x in r), 'one wrong word still shows the close match')
+    r, _ = search('test client search'); ok(r and 'Search Test Client' in r[0], 'the full match comes first: %s' % r[:1])
     r, _ = search('zzzz no such person'); ok(r == [] and 'No client, plot or site visit matches' in a.inner_text('#results'), 'no match says so')
     # keyboard: Enter opens the first result, arrows move, Esc closes
     search(v[1]); a.press('#q', 'Enter'); a.wait_for_timeout(400)
