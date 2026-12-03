@@ -68,7 +68,20 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .chip.diff{border-color:#d5caef;color:var(--diff)}.chip.diff.on{background:var(--diff);color:#fff;border-color:var(--diff)}
 .badge{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .b-sold{background:var(--sold-bg);color:var(--sold)}.b-hold{background:var(--hold-bg);color:var(--hold)}
-.dlg label.off{opacity:.45}.mou-sep{border-top:1px dashed var(--line);margin:2px 0 10px}.moub .kv.off{opacity:.45;cursor:not-allowed}
+.dlg label.off{opacity:.45}.clist thead th{vertical-align:bottom}
+@media (min-width:1500px){.clist thead th,.clist thead th.num{white-space:nowrap}.clist .one.doc{max-width:180px}.clist .crm{max-width:320px}.clist .crm-t .one{max-width:280px}.clist .cname .one{max-width:220px}}
+.clist td{vertical-align:middle;white-space:nowrap;padding-top:10px;padding-bottom:10px}
+.clist .one{display:inline-block;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.clist .more{font-size:11.5px;color:var(--ink3);background:var(--line);border-radius:6px;padding:1px 5px}
+.clist th:nth-child(4),.clist td:nth-child(4){display:none}
+@media (max-width:1400px){.clist td,.clist th{padding-left:4px;padding-right:4px}}
+.clist .cname{display:flex;flex-direction:column;line-height:1.3}.clist .cname .one{max-width:140px}.clist .cname small{font-size:12px;color:var(--ink3)}
+.clist .one.doc{max-width:100px}.clist .one.doc .ed,.clist .one.doc>span{white-space:nowrap}
+.clist .crm{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:150px;max-width:190px}
+.clist .crm-t{min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.clist .crm-t .one{max-width:150px}.clist .crm-t small{font-size:11.5px;color:var(--ink3)}
+.clist .crm-add{width:26px;height:26px;padding:0;border-radius:50%;font-size:15px;line-height:1;display:grid;place-items:center}
+.mou-sep{border-top:1px dashed var(--line);margin:2px 0 10px}.moub .kv.off{opacity:.45;cursor:not-allowed}
 .b-lapsed{background:var(--lapsed-bg);color:var(--lapsed)}.b-dev{background:var(--dev-bg);color:var(--dev)}.b-none{background:var(--none-bg);color:var(--ink3)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:16px}
 .card h2{font-size:15px;margin:0 0 12px;font-weight:650;display:flex;align-items:center;gap:8px}
@@ -1398,26 +1411,27 @@ V.visit = id => {
 V.clients = () => {
   const cols = [
     {k: 'sr', label: 'Sr.', type: 'num', nofilter: true, get: c => c.sr},
-    {k: 'date', label: 'Date', type: 'date', get: clientDate},
-    {k: 'name', label: 'Client', nofilter: true, get: c => c.name, cell: c => `<b>${ed('clients', c, 'name')}</b>`},
-    {k: 'phone', label: 'Phone', nofilter: true, get: c => c.phone, cell: c => ed('clients', c, 'phone')},
-    {k: 'plots', label: 'Plots', nofilter: true, get: c => clientPlots(c).join(', ')},
-    {k: 'size', label: 'Plot size (sq yd)', type: 'num', get: clientSize},
-    {k: 'agent', label: 'Agent', get: c => (bookingById[c.bookings[0]] || {}).by, multi: c => [...new Set(c.bookings.flatMap(id => agentsOf(bookingById[id].by)))]},
+    {k: 'date', label: 'Date', type: 'date', get: clientDate, cell: c => { const d = clientDate(c); if (!d) return '<span class="muted">—</span>'; const [y, m, dd] = String(d).split('-'); return `<span title="${esc(d)}">${+dd} ${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+m - 1] || ''} ${String(y).slice(2)}</span>`; }},
+    // name with the phone under it (the Phone column stays for Excel / CSV export, hidden on screen)
+    {k: 'name', label: 'Client', nofilter: true, get: c => c.name, cell: c => `<div class="cname"><b class="one" title="${esc(c.name || '')}">${ed('clients', c, 'name')}</b><small>${c.phone ? ed('clients', c, 'phone') : '<span class="muted">No phone</span>'}</small></div>`},
+    {k: 'phone', label: 'Phone', nofilter: true, get: c => c.phone, cell: c => esc(c.phone || '')},
+    {k: 'plots', label: 'Plots', nofilter: true, get: c => clientPlots(c).join(', '), cell: c => { const p = clientPlots(c); return p.length > 2 ? `<span title="${esc(p.join(', '))}">${esc(p.slice(0, 2).join(', '))} <span class="more">+${p.length - 2}</span></span>` : esc(p.join(', ')) || '<span class="muted">—</span>'; }},
+    {k: 'size', label: 'Plot size', type: 'num', get: clientSize},
+    {k: 'agent', label: 'Agent', get: c => (bookingById[c.bookings[0]] || {}).by, multi: c => [...new Set(c.bookings.flatMap(id => agentsOf(bookingById[id].by)))], cell: c => { const a = [...new Set(c.bookings.flatMap(id => agentsOf((bookingById[id] || {}).by)))]; return a.length ? `<span class="one" title="${esc(a.join(', '))}">${esc(a.join(', '))}</span>` : '<span class="muted">—</span>'; }},
     {k: 'status', label: 'Status', order: ['Booked', 'On hold', 'Lapsed'], get: c => clientStatus(c)[0], cell: c => `<span class="badge ${clientStatus(c)[1]}">${clientStatus(c)[0]}</span>`},
-    {k: 'doc', label: 'Document status', order: DOC_OPTS, get: c => c.docStatus, cell: c => ed('clients', c, 'docStatus', 'select', 'docStatus')},
+    {k: 'doc', label: 'Documents', order: DOC_OPTS, get: c => c.docStatus, cell: c => `<span class="one doc" title="${esc(c.docStatus || '')}">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</span>`},
     {k: 'final', label: 'Final amount', type: 'money', nofilter: true, totalIf: c => clientStatus(c)[0] === 'Booked', get: clientFinal},
     {k: 'paid', label: 'Paid till now', type: 'money', nofilter: true, get: c => clientPaid(c) || null},
     {k: 'remark', label: 'Remark', nofilter: true, get: c => (clientRemark(c) || {}).text || null, cell: c => { const r = clientRemark(c);
-      const add = `<button type="button" class="addq" data-note="${esc(c.id)}" title="Add what the client said on a call">+ Remark</button>`;
-      return r ? `<span class="clamp2" title="${esc(r.text)}">${esc(r.text)}</span><div class="rcell" style="margin-top:2px;flex-wrap:wrap;gap:2px 8px;max-width:170px"><span class="muted" style="font-size:11.5px">${esc(r.kind)}${r.date ? ' · ' + fd(r.date) : ''}</span>${add}</div>` : `<div class="rcell"><span class="muted">—</span>${add}</div>`; }}
+      // one layout for every row: the remark on one line, where/when it was said under it, and the + button on the right
+      return `<div class="crm"><div class="crm-t">${r ? `<span class="one" title="${esc(r.text)}">${esc(r.text)}</span><small>${esc(r.kind)}${r.date ? ' · ' + fd(r.date) : ''}</small>` : '<span class="muted">No remark yet</span>'}</div><button type="button" class="addq crm-add" data-note="${esc(c.id)}" title="Add what the client said on a call" aria-label="Add remark">+</button></div>`; }}
   ];
   const grp = c => { const s = clientStatus(c)[0]; return s === 'On hold' || s === 'Lapsed' ? s : 'Booked'; };
   const G = ['Booked', 'On hold', 'Lapsed']; const n = Object.fromEntries(G.map(g => [g, D.clients.filter(c => grp(c) === g).length]));
   const rows = EXPORT_ALL ? D.clients : D.clients.filter(c => listView.clientGroups[grp(c)]);
   const t = tbl('clients', cols, rows, {rowGo: c => '#/client/' + c.id, noun: 'clients', order: (a, b) => String(clientDate(b) || '').localeCompare(String(clientDate(a) || '')) || b.sr - a.sr, totals: ['final', 'paid']});
   return crumbs([['Files'], ['Clients']]) + `<h1>Clients</h1><p class="sub">One folder per client, newest first. "Date" is the client's latest hold or booking date. The Final amount total counts booked clients only. Paid till now leaves out returned cheques.</p>
-  <div class="row" style="gap:6px;margin:-4px 0 14px;align-items:center"><span class="muted" style="font-size:12.5px;margin-right:4px">Show</span>${G.map(g => `<span class="chip${listView.clientGroups[g] ? ' on' : ''}" data-cgroup="${g}">${g} <span class="muted">${n[g]}</span></span>`).join('')}</div>${t.html}`;
+  <div class="row" style="gap:6px;margin:-4px 0 14px;align-items:center"><span class="muted" style="font-size:12.5px;margin-right:4px">Show</span>${G.map(g => `<span class="chip${listView.clientGroups[g] ? ' on' : ''}" data-cgroup="${g}">${g} <span class="muted">${n[g]}</span></span>`).join('')}</div><div class="clist">${t.html}</div>`;
 };
 V.client = id => {
   const c = clientById[id]; if (!c) return '<p>Client not found.</p>';
