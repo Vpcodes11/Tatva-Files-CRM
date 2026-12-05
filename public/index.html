@@ -444,6 +444,8 @@ const ico = n => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 function toast(msg) { $('#toastBox').innerHTML = `<div class="toast">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => $('#toastBox').innerHTML = '', 2600); }
 
 // ---------- changes come from (and go to) the server ----------
+// Undo: Super admin → anyone's change; Admin → an Agent's or their own; Agent → their own (the server checks it too)
+const canUndo = e => ME.role === 'Super admin' || e.user === ME.name || (ME.role === 'Admin' && e.role === 'Agent');
 const mapEdit = e => ({eid: e.id, coll: e.coll, id: e.rec_id, field: e.field, old: e.old, new: e.new, label: e.label, undone: e.undone, undoOf: e.undo_of, role: e.role, user: e.user_name, at: e.at});
 const mapStep = s => ({...s.data, type: s.type, at: s.at, role: s.role, user: s.user_name});
 let store = {edits: LOG.edits.map(mapEdit), flows: LOG.steps.map(mapStep), added: {visits: [], expenses: []}, role: ME.role};
@@ -1564,7 +1566,7 @@ V.client = id => {
   <div class="stat"><small>Final amount</small><div>${(() => { const fb = sel !== 'all' ? finalBk(sel) : plots.length === 1 ? finalBk(plots[0]) : null;
     return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.final)) : inr(H.final); })()}</div></div>
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
-  <div class="stat"><small>Remaining balance</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}">${rem != null ? inr(rem) : '—'}</div></div>
+  <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
   <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</div></div></div>
   ${sel !== 'all' && pays.some(p => (p.plots || []).filter(x => mine.has(x)).length > 1 && p.plots.includes(sel)) ? `<div class="note">A payment written for more than one plot is split equally between those plots here.</div>` : ''}
   ${ret.length ? `<div class="note">${ret.length} returned cheque${ret.length > 1 ? 's' : ''} (${inr(ret.reduce((a, p) => a + (p.amount || 0), 0))}) not counted in Paid till now.</div>` : ''}
@@ -1848,7 +1850,7 @@ V.history = () => {
   const t = tbl('history', [{k: 'sr', label: 'Sr.', type: 'num', get: e => e.sr}, {k: 'at', label: 'When', type: 'date', get: e => e.at.slice(0, 10), cell: e => `<span style="white-space:nowrap">${new Date(e.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</span>`},
     {k: 'user', label: 'By', get: e => e.user, cell: e => `${esc(e.user || '')} <span class="muted">· ${esc(e.role || '')}</span>`}, {k: 'label', label: 'Record', get: e => e.label}, {k: 'field', label: 'Field', get: e => FIELD_LABEL(e.field)},
     {k: 'old', label: 'From', get: e => e.old == null ? null : String(e.old)}, {k: 'new', label: 'To', get: e => e.new == null ? null : String(e.new), cell: e => `<b>${val(e.new)}</b>`},
-    {k: 'act', label: '', nofilter: true, get: () => null, cell: e => (e.coll === 'visits' && /^(fu\d|extra|followups)/.test(e.field)) ? '<span class="muted">field removed</span>' : e.undoOf ? '<span class="muted">undo</span>' : e.undone ? '<span class="muted">undone</span>' : `<button class="btn small" data-undo="${e.i}">Undo</button>`}], E, {noun: 'changes', order: (a, b) => b.sr - a.sr});
+    {k: 'act', label: '', nofilter: true, get: () => null, cell: e => (e.coll === 'visits' && /^(fu\d|extra|followups)/.test(e.field)) ? '<span class="muted">field removed</span>' : e.undoOf ? '<span class="muted">undo</span>' : e.undone ? '<span class="muted">undone</span>' : !canUndo(e) ? '<span class="muted" title="An Admin can undo Agents\' changes and their own">—</span>' : `<button class="btn small" data-undo="${e.i}">Undo</button>`}], E, {noun: 'changes', order: (a, b) => b.sr - a.sr});
   const FL = {hold: 'Hold taken', book: 'Plot booked', pay: 'Payment added', lapse: 'Hold lapsed', visit: 'Site visit added', expense: 'Expense added', delete: 'Deleted'};
   const steps = store.flows.length ? `<h2 style="font-size:15px;margin:22px 0 8px">Holds, bookings and payments</h2><div class="card" style="padding:6px 14px">${[...store.flows].reverse().map(f => { const c = clientById[f.cid]; const b = f.bid && bookingById[f.bid]; return `<div style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px"><b>${FL[f.type] || esc(f.what || f.type)}</b> · ${f.type === 'visit' ? esc(f.name || '') : f.type === 'expense' ? esc(f.particulars || '') : f.type === 'add' || f.type === 'delete' ? esc(f.label || '') + (f.type === 'add' && clientById[f.cid] ? ' · ' : '') : ''}${c ? `<a data-go="#/client/${c.id}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : ''}${b || f.plot ? ' · plot ' + esc((b && b.plot) || f.plot) : ''}${f.amount ? ' · ' + inr(f.amount) : ''}${f.final ? ' · final ' + inr(f.final) : ''} <span class="muted">· ${esc(f.user || '')} (${esc(f.role)}) · ${new Date(f.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</span></div>`; }).join('')}</div>` : '';
   return crumbs([['Admin'], ['Edit history']]) + `<h1>Edit history</h1><p class="sub">Every change, who made it and when.</p>${t.html}${steps}`;
@@ -2138,6 +2140,12 @@ function problems() {
       'Their hold lapsed but more than the hold amount was paid. Check whether they actually bought another plot, or mark the refund.'],
     ['Old owners with no booking', Object.entries(D.plotOwners).filter(([pl, id]) => clientById[id] && !(plotBk[pl] || {}).conv).map(([pl, id]) => cl(clientById[id]) + ' <span class="muted">(plot ' + esc(pl) + ')</span>'),
       'These came from the Dastavej or Registry sheets, not from a booking.'],
+    ['Possible duplicate payments', (() => { const seen = {}, out = [];
+        D.payments.filter(p => !p.virtual && p.amount && p.date && p.kind !== 'refund').forEach(p => { const c = D.clients.find(x => clientPayments(x.id).some(y => y.id === p.id)); if (!c) return;
+          const k = c.id + '|' + p.date + '|' + p.amount + '|' + normMode(p.mode || ''); (seen[k] = seen[k] || []).push(p); });
+        Object.entries(seen).forEach(([k, ps]) => { if (ps.length > 1) { const c = clientById[k.split('|')[0]]; out.push(cl(c) + ` <span class="muted">(${ps.length} × ${inr(ps[0].amount)} on ${fd(ps[0].date)})</span>`); } });
+        return out; })(),
+      'The same client, the same day, the same amount and the same mode more than once. Fine if these really were separate cheques; otherwise delete the extra one (it is counted in Paid till now).'],
     ['Client folders with no site visit linked', D.clients.filter(c => !D.visits.some(v => v.client === c.id)).map(cl),
       'Their visit is not in the site visit sheet under the same phone number (often older buyers or broker clients). Nothing breaks; the visit list just doesn\'t show them.']
   ];

@@ -383,6 +383,14 @@ async function apiOps(env, req, user) {
     if (op.op === 'patch' || op.op === 'put' || op.op === 'del') {
       if (!COLLS.has(op.coll) || typeof op.id !== 'string' || !op.id || op.id.length > 100) return fail(400, 'Unknown record.');
     }
+    if (op.op === 'patch' && op.undoOf) {
+      // Undo (owner, Nov 27 2026): a Super admin can undo anyone's change, an Admin only an Agent's or their own,
+      // an Agent only their own.
+      const e = await env.DB.prepare('SELECT user_id, role FROM edits WHERE id = ?').bind(Number(op.undoOf)).first();
+      if (!e) return fail(404, 'This change is no longer in the history.');
+      if (user.role !== 'Super admin' && e.user_id !== user.id && !(user.role === 'Admin' && e.role === 'Agent'))
+        return fail(403, user.role === 'Admin' ? 'An Admin can undo Agents\' changes and their own. Ask a Super admin to undo this one.' : 'You can only undo your own changes.');
+    }
     if (op.op === 'patch') {
       if (typeof op.field !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(op.field) || ['id', 'sr'].includes(op.field)) return fail(400, 'This field cannot be changed.');
       const key = op.coll + '|' + op.id;
