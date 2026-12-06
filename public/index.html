@@ -2114,17 +2114,17 @@ function userDlg(u) {
   const roles = ME.role === 'Super admin' ? ['Agent', 'Admin', 'Super admin'] : self ? [u.role] : ['Agent']; // an Admin adds and changes Agents only
   openDlg(u ? 'Edit user' : 'Add user', u ? esc(u.username) : 'They sign in with this username and password', `
     <label>Name *<input id="u_name" value="${esc(u ? u.name : '')}"></label>
-    ${u ? '' : '<label>Username *<input id="u_user" autocapitalize="none" placeholder="e.g. lakshit"></label>'}
+    <label>Username *${u ? ' <span class="muted">(used to sign in)</span>' : ''}<input id="u_user" autocapitalize="none" autocomplete="off" value="${esc(u ? u.username : '')}" placeholder="e.g. lakshit"></label>
     <div class="g2"><label>Role${self ? ' <span class="muted">(you cannot change your own role)</span>' : ''}<select id="u_role"${self ? ' disabled' : ''}>${roles.map(r => `<option ${u && u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
     ${u ? `<label>Status<select id="u_active"${self ? ' disabled' : ''}><option value="1" ${u.active ? 'selected' : ''}>Active</option><option value="0" ${!u.active ? 'selected' : ''}>Switched off (cannot sign in)</option></select></label>` : ''}</div>
     <label>${u ? 'New password <span class="muted">(leave empty to keep the current one)</span>' : 'Password * <span class="muted">(at least 6 characters)</span>'}<input id="u_pass" type="text" autocomplete="off"></label>`, u ? 'Save' : 'Add user', () => {
     const body = {name: $('#u_name').value.trim(), role: $('#u_role').value};
     const pw = $('#u_pass').value; if (pw) body.password = pw;
     if (u) { if (!self) body.active = $('#u_active').value === '1'; if (self) delete body.role; }
-    else { body.username = $('#u_user').value.trim(); }
+    body.username = $('#u_user').value.trim();
     const btn = $('[data-dlgok]'); btn.disabled = true;
     api(u ? '/api/users/' + u.id : '/api/users', {method: u ? 'PATCH' : 'POST', body}).then(() => {
-      closeDlg(); toast(u ? 'User updated' : 'User added'); if (self) { ME.name = body.name; renderWho(); } USERS = null; render();
+      closeDlg(); toast(u ? 'User updated' : 'User added'); if (self) { ME.name = body.name; ME.username = body.username; renderWho(); } USERS = null; render();
     }).catch(e => { btn.disabled = false; $('#dlg_err').textContent = e.message; });
   });
 }

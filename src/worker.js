@@ -637,6 +637,13 @@ async function apiUserUpdate(env, req, user, id) {
   const b = await req.json().catch(() => ({}));
   const sets = [], vals = [];
   if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) return fail(400, 'Enter the name.'); sets.push('name = ?'); vals.push(n); }
+  if (b.username !== undefined && String(b.username).trim() !== target.username) {
+    const un = String(b.username).trim();
+    if (!validUsername(un)) return fail(400, 'Username: 3–40 letters or numbers (dot, dash and underscore are fine).');
+    const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?').bind(un, id).first();
+    if (taken) return fail(409, 'This username is already taken.');
+    sets.push('username = ?'); vals.push(un);
+  }
   if (b.role !== undefined) {
     if (!ROLES.includes(b.role)) return fail(400, 'Choose a role.');
     if (b.role !== target.role && b.role !== 'Agent' && user.role !== 'Super admin') return fail(403, 'Only a Super admin can make someone Admin or Super admin.');
