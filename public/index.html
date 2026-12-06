@@ -669,9 +669,28 @@ const clientPlots = c => { const own = c.plots.filter(p => D.plots[p] && plotOwn
   const held = c.bookings.map(id => bookingById[id]).filter(b => b && /hold/i.test(b.outcome || '') && D.plots[b.plot] && !own.includes(b.plot)).map(b => b.plot);
   const r = [...new Set([...own, ...held])]; return r.length ? r : c.plots.filter(p => D.plots[p]); };
 const clientSize = c => { const a = clientPlots(c).map(p => D.plots[p].area).filter(x => x != null); return a.length ? Math.round(a.reduce((s, x) => s + x, 0) * 100) / 100 : null; };
-const clientFinal = c => { const conv = c.bookings.map(id => bookingById[id]).filter(b => isConvertedBooking(b) && b.finalAmount);
-  if (conv.length) return conv.reduce((s, b) => s + b.finalAmount, 0);
-  const deeds = clientPlots(c).map(p => D.dastavej[p]).filter(d => d && d.finalAmount); return deeds.length ? deeds.reduce((s, d) => s + d.finalAmount, 0) : null; };
+// Final amount — one rule for the Clients list and the folder (all plots and per plot).
+// Old sheet: plots bought together were often one row with the combined price, and the next row(s) (same client,
+// next row number) left empty. Such a group shares the price: each plot gets its dastavej price when those add up to
+// the combined price, otherwise a share by plot size. A price of 0 counts as not filled in (the dastavej price is used).
+const finalBkOf = (c, pn) => { const bks = c.bookings.map(id => bookingById[id]).filter(Boolean);
+  return bks.find(x => x.plot === pn && isConvertedBooking(x)) || bks.find(x => x.plot === pn && /hold/i.test(x.outcome || '')); };
+const finalGroup = (c, b) => { const conv = c.bookings.map(id => bookingById[id]).filter(x => x && isConvertedBooking(x) && x.row != null).sort((x, y) => x.row - y.row);
+  let lead = null; const grp = new Map();
+  for (const x of conv) { if (x.finalAmount > 0) { lead = x; grp.set(x.id, [x]); }
+    else if (lead && x.row === grp.get(lead.id).slice(-1)[0].row + 1 && !(D.dastavej[lead.plot] && D.dastavej[lead.plot].finalAmount === lead.finalAmount)) { grp.get(lead.id).push(x); grp.set(x.id, grp.get(lead.id)); }
+    else lead = null; }
+  return grp.get(b.id) || [b]; };
+const plotFinal = (c, pn) => { const b = finalBkOf(c, pn); const dast = () => plotOwner[pn] === c.id && D.dastavej[pn] && D.dastavej[pn].finalAmount || null;
+  if (!b) return dast();
+  const g = isConvertedBooking(b) ? finalGroup(c, b) : [b];
+  if (g.length < 2) return b.finalAmount > 0 ? b.finalAmount : dast();
+  const F = g[0].finalAmount, ds = g.map(x => D.dastavej[x.plot] && D.dastavej[x.plot].finalAmount);
+  if (ds.every(x => x > 0) && ds.reduce((a, x) => a + x, 0) === F) return ds[g.indexOf(b)];
+  const ar = g.map(x => (D.plots[x.plot] || {}).area || 0), tot = ar.reduce((a, x) => a + x, 0);
+  const sh = g.map((x, i) => Math.round(tot ? F * ar[i] / tot : F / g.length)); sh[sh.length - 1] += F - sh.reduce((a, x) => a + x, 0);
+  return sh[g.indexOf(b)]; };
+const clientFinal = c => { const v = clientPlots(c).map(pn => plotFinal(c, pn)).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
 // A client's remarks: what they said when the plot was put on hold (the hold remark), plus every remark added later with
 // "+ Add remark" (payment calls, meetings, other calls). The Clients list shows the newest one.
 const NOTE_KINDS = ['Payment call', 'Call', 'Meeting / office visit', 'Other'];
@@ -1488,9 +1507,8 @@ V.client = id => {
   const mine = new Set(plots);
   const plotPaid = pn => clientPaid(c, pn);
   // a lapsed hold has no price to pay any more, so only a Booked plot or an active hold gives the final amount
-  const finalBk = pn => bks.find(x => x.plot === pn && isConvertedBooking(x)) || bks.find(x => x.plot === pn && /hold/i.test(x.outcome || ''));
-  const finalOf = pn => { const b = finalBk(pn);
-    return b && b.finalAmount != null ? b.finalAmount : owned.includes(pn) && D.dastavej[pn] ? D.dastavej[pn].finalAmount ?? null : null; };
+  const finalBk = pn => finalBkOf(c, pn);
+  const finalOf = pn => plotFinal(c, pn);
   const sum = a => { const v = a.filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) : null; };
   const H = sel === 'all'
     ? {no: plots.join(', ') || '—', size: clientSize(c), final: sum(plots.map(finalOf)) ?? final, paid}
@@ -1639,7 +1657,7 @@ V.landowners = () => {
     {k: 'owner', label: 'Owner', get: r => r.l ? r.l.owner : r.c ? r.c.name : null, cell: r => r.l ? ed('landowners', r.l, 'owner') : esc(r.c ? r.c.name : '—')},
     {k: 'client', label: 'Client folder', get: r => r.c ? r.c.name : null, cell: r => r.c ? `<a data-go="#/client/${r.c.id}" style="color:var(--accent);cursor:pointer">${esc(r.c.name)}</a>` : '<span class="muted">—</span>'},
     {k: 'sq', label: 'Sq yd', type: 'num', get: r => r.l && r.l.sqYard != null ? r.l.sqYard : r.p ? r.p.area : null},
-    {k: 'final', label: 'Final amount', type: 'money', get: r => r.b ? r.b.finalAmount : null},
+    {k: 'final', label: 'Final amount', type: 'money', get: r => r.b ? (r.c ? plotFinal(r.c, r.no) : r.b.finalAmount || null) : null},
     {k: 'sale', label: 'Total sale value', type: 'money', get: r => r.l ? r.l.saleValue : null, cell: r => r.l ? ed('landowners', r.l, 'saleValue', 'money') : `<button type="button" class="addq" data-reg="${esc(r.no)}" title="Add this plot to the Dastavej register">+ Add to register</button>`},
     {k: 'paid', label: 'Paid (register)', type: 'money', get: r => r.l ? r.l.anjaneePaid : null, cell: r => r.l ? ed('landowners', r.l, 'anjaneePaid', 'money') : '<span class="muted">—</span>'},
     {k: 'reg', label: 'Dastavej register', get: r => r.l ? 'In register' : 'Not in register'}
@@ -1709,7 +1727,7 @@ V.expenses = () => {
 const landReg = no => D.landowners.find(x => String(x.plot) === String(no));
 function newRegRec(no) {
   const c = plotOwner[no] ? clientById[plotOwner[no]] : null, b = (plotBk[no] || {}).conv;
-  return {id: 'LR' + stamp() + Math.random().toString(36).slice(2, 4), row: 0, plot: String(no), owner: c ? c.name : null, sqYard: D.plots[no] ? D.plots[no].area : null, saleValue: b ? b.finalAmount ?? null : null, anjaneePaid: null, sr: maxSr(D.landowners) + 1, added: true};
+  return {id: 'LR' + stamp() + Math.random().toString(36).slice(2, 4), row: 0, plot: String(no), owner: c ? c.name : null, sqYard: D.plots[no] ? D.plots[no].area : null, saleValue: b ? (c ? plotFinal(c, String(no)) : b.finalAmount || null) : null, anjaneePaid: null, sr: maxSr(D.landowners) + 1, added: true};
 }
 // Sold plots → "+ Add to register": the plot's Dastavej register line (owner, size, sale value, paid to Anjanee).
 function registerDlg(no) {
@@ -1746,7 +1764,7 @@ function mkDocRec(kind, no, cid) {
   if (D[kind][no]) return openPenFor(kind, no);
   const c = clientById[cid] || (plotOwner[no] && clientById[plotOwner[no]]), b = (plotBk[no] || {}).conv;
   const o = kind === 'dastavej'
-    ? {id: String(no), plot: String(no), client: c ? c.name : null, deliveryDate: null, date: null, fy: null, finalAmount: b ? b.finalAmount ?? null : null, onlineCheque: null, cash: null, status: null, kind: 'SALE', trpl: D.plots[no] && D.plots[no].trpl || null, added: true}
+    ? {id: String(no), plot: String(no), client: c ? c.name : null, deliveryDate: null, date: null, fy: null, finalAmount: b ? (c ? plotFinal(c, String(no)) : b.finalAmount || null) : null, onlineCheque: null, cash: null, status: null, kind: 'SALE', trpl: D.plots[no] && D.plots[no].trpl || null, added: true}
     : {id: String(no), plot: String(no), client: c ? c.name : null, vakilAmount: null, vakilDate: null, vakilMode: null, maintenanceAmount: null, maintenanceDate: null, maintenanceMode: null, added: true};
   D[kind][no] = o;
   saveRecs([[kind, o]], {what: kind === 'dastavej' ? 'Dastavej details added' : 'Registry & maintenance added', label: 'Plot ' + no, cid: c ? c.id : null}, 'Added for plot ' + no + '. Fill in the details.', null, () => openPenFor(kind, no));
@@ -1818,7 +1836,7 @@ function incentiveDlg() {
     const r = incRate(x), f = incFinal(x); $('#ni_sum').innerHTML = r ? `Rate ${inr(r)} /sq yd${f != null ? ` · <b>Final incentive ${inr(f)}</b>` : ' · enter the slab'}` : 'Choose a booking.'; };
   $('#ni_bk').addEventListener('change', () => { const b = bookingById[$('#ni_bk').value]; if (!b) return sum();
     const ag = agentsOf(b.by).find(a => OPTS.incAgents.includes(a)); $('#ni_by').value = ag || '';
-    $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; $('#ni_sell').value = b.finalAmount || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });
+    $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; const bc = D.clients.find(c => c.bookings.includes(b.id)); $('#ni_sell').value = (bc ? plotFinal(bc, b.plot) : b.finalAmount) || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });
   $('#dlg').addEventListener('input', sum); sum();
 }
 V.incentives = () => {
