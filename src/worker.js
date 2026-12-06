@@ -27,6 +27,8 @@ let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
+  // users.must_change (Dec 2026): 1 = the user must set their own password at the next sign-in
+  try { await env.DB.prepare('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* already there */ }
   await migrateVisitRemarks(env);
   await migrateBookingAmounts(env);
   await migrateConvertedToBooked(env);
@@ -205,7 +207,7 @@ const cookieOf = (req, name) => {
 };
 const sessionCookie = (token, maxAge) =>
   `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
-const publicUser = u => u && ({id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, last_login: u.last_login, created_at: u.created_at});
+const publicUser = u => u && ({id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, last_login: u.last_login, created_at: u.created_at, mustChange: !!u.must_change});
 
 function validPassword(p) { return typeof p === 'string' && p.length >= 6 && p.length <= 200; }
 function validUsername(u) { return typeof u === 'string' && /^[a-zA-Z0-9._-]{3,40}$/.test(u); }
@@ -620,8 +622,8 @@ async function apiUsers(env, req, user) {
     const exists = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(b.username).first();
     if (exists) return fail(409, 'This username is already taken.');
     const salt = randomHex(16);
-    await env.DB.prepare('INSERT INTO users (username, name, role, pass_hash, salt) VALUES (?,?,?,?,?)')
-      .bind(b.username, name, b.role, await hashPassword(b.password, salt), salt).run();
+    await env.DB.prepare('INSERT INTO users (username, name, role, pass_hash, salt, must_change) VALUES (?,?,?,?,?,?)')
+      .bind(b.username, name, b.role, await hashPassword(b.password, salt), salt, b.mustChange ? 1 : 0).run();
     return json({ok: true});
   }
   return fail(405, 'Not allowed.');
@@ -666,10 +668,11 @@ async function apiPassword(env, req, user) {
   const h = await hashPassword(String(b.current || ''), user.salt);
   if (!safeEqual(h, user.pass_hash)) return fail(400, 'Your current password is wrong.');
   if (!validPassword(b.password)) return fail(400, 'New password must have at least 6 characters.');
+  if (String(b.password) === String(b.current)) return fail(400, 'Choose a new password, different from the one you were given.');
   const salt = randomHex(16);
   const token = cookieOf(req, 'sid');
   await env.DB.batch([
-    env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ? WHERE id = ?').bind(await hashPassword(b.password, salt), salt, user.id),
+    env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ?, must_change = 0 WHERE id = ?').bind(await hashPassword(b.password, salt), salt, user.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').bind(user.id, token)
   ]);
   return json({ok: true});
@@ -696,6 +699,8 @@ export default {
 
       const user = await currentUser(env, req);
       if (!user) return fail(401, 'Please sign in again.');
+      // a user given a starting password must set their own before doing anything else
+      if (user.must_change && !['/api/password', '/api/logout'].includes(path)) return fail(403, 'Set your own password first.');
       if (path === '/api/data' && req.method === 'GET') return apiData(env, user);
       if (path === '/api/version' && req.method === 'GET') return apiVersion(env);
       if (path === '/api/ops' && req.method === 'POST') return apiOps(env, req, user);

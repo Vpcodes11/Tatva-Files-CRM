@@ -2073,6 +2073,28 @@ function restoreBackup(id) {
 // ---------- Users ----------
 let USERS = null, usersLoading = false;
 function loadUsers() { if (usersLoading) return; usersLoading = true; api('/api/users').then(r => { USERS = r.users; usersLoading = false; render(); }).catch(e => { usersLoading = false; toast(e.message); }); }
+// "Create agent accounts" (owner, Dec 2026): one Agent account per agent name used on visits / bookings that has no
+// account yet. Username = the name in small letters without spaces ("Hiren Bhai" → hirenbhai); starting password =
+// username + "@123" (hirenbhai@123). By default each agent must set their own password at the first sign-in.
+const acctUser = name => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+function agentAccountsDlg() {
+  const have = new Set((USERS || []).map(u => u.name.trim().toLowerCase())), taken = new Set((USERS || []).map(u => u.username.toLowerCase()));
+  const list = allAgents().filter(a => !have.has(a.trim().toLowerCase())).map(a => { let un = acctUser(a); if (un.length < 3) un = (un + 'agent').slice(0, 12);
+    let u2 = un, i = 2; while (taken.has(u2)) u2 = un + i++; taken.add(u2); return {name: a, username: u2, password: u2 + '@123'}; });
+  if (!list.length) return toast('Every agent already has an account.');
+  openDlg('Create agent accounts', `${list.length} agent name${list.length > 1 ? 's' : ''} used in the CRM ${list.length > 1 ? 'have' : 'has'} no account yet. Untick any you don't want (e.g. test names).`, `
+    <table class="mini" style="width:100%"><thead><tr><th></th><th>Agent</th><th>Username</th><th>Starting password</th></tr></thead><tbody>
+    ${list.map((x, i) => `<tr><td><input type="checkbox" data-acct="${i}" checked></td><td>${esc(x.name)}</td><td><code>${esc(x.username)}</code></td><td><code>${esc(x.password)}</code></td></tr>`).join('')}</tbody></table>
+    <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="acct_must" checked style="width:auto"> Ask each agent to set their own password at the first sign-in (recommended: "name@123" is easy to guess)</label>
+    <div id="acct_res" class="muted" style="font-size:12.5px"></div>`, 'Create accounts', async () => {
+    const pick = list.filter((x, i) => $(`[data-acct="${i}"]`).checked); if (!pick.length) { $('#dlg_err').textContent = 'Tick at least one agent.'; return; }
+    const must = $('#acct_must').checked, btn = $('[data-dlgok]'); btn.disabled = true; const done = [], bad = [];
+    for (const x of pick) { btn.textContent = `Creating ${done.length + bad.length + 1} of ${pick.length}…`;
+      try { await api('/api/users', {body: {name: x.name, username: x.username, role: 'Agent', password: x.password, mustChange: must}}); done.push(x); } catch (e) { bad.push(x.name + ': ' + e.message); } }
+    closeDlg(); USERS = null; render();
+    toast(`${done.length} agent account${done.length === 1 ? '' : 's'} created${bad.length ? ' · ' + bad.length + ' failed: ' + bad.join('; ') : ''}`);
+  }, true);
+}
 V.users = () => {
   if (ME.role === 'Agent') return '<h1>Users</h1><p class="muted">Only Admin or Super admin can manage users.</p>';
   if (!USERS) { loadUsers(); return crumbs([['Admin'], ['Users']]) + '<h1>Users</h1><p class="muted">Loading…</p>'; }
@@ -2084,7 +2106,7 @@ V.users = () => {
     {k: 'last', label: 'Last sign-in', type: 'date', get: u => u.last_login ? u.last_login.slice(0, 10) : null},
     {k: 'act', label: '', nofilter: true, get: () => null, cell: u => (u.role !== 'Agent' && ME.role !== 'Super admin' && u.id !== ME.id) ? '' : `<button class="btn small" data-uedit="${u.id}">Edit</button>`}
   ], USERS, {noun: 'users'});
-  return crumbs([['Admin'], ['Users']]) + `<div class="row" style="justify-content:space-between"><h1>Users</h1><button class="btn primary" data-uadd>+ Add user</button></div>
+  return crumbs([['Admin'], ['Users']]) + `<div class="row" style="justify-content:space-between"><h1>Users</h1><div class="row" style="gap:8px"><button class="btn" data-agentaccts>Create agent accounts</button><button class="btn primary" data-uadd>+ Add user</button></div></div>
   <p class="sub"><b>Agent</b>: Site visits (add, edit, follow-ups, take a hold), and view-only Clients, Plots and their own incentives; the other modules are hidden. <b>Admin</b>: everything except deleting and restoring; adds and changes Agents. <b>Super admin</b>: everything, including Admins and Super admins. An agent's incentives are matched by their name here, so use the same name as on their site visits (e.g. "Hiren Bhai").</p>${t.html}`;
 };
 function userDlg(u) {
@@ -2265,6 +2287,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-logout]')) { api('/api/logout', {body: {}}).finally(() => location.reload()); return; }
   if (t.closest('[data-mypass]')) { myPasswordDlg(); return; }
   if (t.closest('[data-uadd]')) { userDlg(null); return; }
+  if (t.closest('[data-agentaccts]')) { agentAccountsDlg(); return; }
   const ue = t.closest('[data-uedit]'); if (ue) { userDlg(USERS.find(u => u.id === +ue.dataset.uedit)); return; }
   const go = t.closest('[data-go]'); if (go) { location.hash = go.dataset.go; $('#results').hidden = true; }
 });
@@ -2412,6 +2435,27 @@ function showLogin(setup, msg) {
   });
   f.querySelector('input').focus();
 }
+// First sign-in with a starting password: the user sets their own before anything else (the server insists too).
+function showSetPassword(user) {
+  const L = document.getElementById('login'); const b = document.getElementById('bootMsg'); if (b) b.remove();
+  document.getElementById('app').hidden = true; L.hidden = false;
+  L.innerHTML = `<form id="pwForm" autocomplete="off">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><div class="brand-mark">T</div><b>Tatva CRM</b></div>
+    <h1>Welcome, ${escL(user.name)}</h1><p>Before you start, set your own password. Keep it to yourself.</p>
+    <label>Password you were given<input name="current" type="password" required autocomplete="current-password"></label>
+    <label>New password <span style="font-weight:400">(at least 6 characters)</span><input name="password" type="password" required autocomplete="new-password"></label>
+    <label>New password again<input name="again" type="password" required autocomplete="new-password"></label>
+    <div class="err" id="pwErr"></div><button class="btn primary" type="submit">Save and continue</button>
+    <button class="btn" type="button" id="pwOut" style="margin-top:8px">Sign out</button></form>`;
+  const f = document.getElementById('pwForm');
+  f.addEventListener('submit', async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const er = document.getElementById('pwErr');
+    if (d.password !== d.again) { er.textContent = 'The two new passwords are not the same.'; return; }
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+    try { await api('/api/password', {body: {current: d.current, password: d.password}, quiet: true}); location.reload(); }
+    catch (err) { er.textContent = err.message; btn.disabled = false; } });
+  document.getElementById('pwOut').addEventListener('click', async () => { try { await api('/api/logout', {body: {}, quiet: true}); } catch (e) {} location.reload(); });
+  f.querySelector('input').focus();
+}
 function showImport(user) {
   const L = document.getElementById('login'); const bm = document.getElementById('bootMsg'); if (bm) bm.remove(); L.hidden = false;
   if (user.role !== 'Super admin') { L.innerHTML = `<form><h1>Almost ready</h1><p>The sheet data has not been loaded yet. Ask the Super admin to load it, then refresh this page.</p><button class="btn" type="button" onclick="location.reload()">Refresh</button></form>`; return; }
@@ -2430,6 +2474,7 @@ function showImport(user) {
   try {
     const me = await api('/api/me', {quiet: true});
     if (!me.user) return showLogin(me.setup);
+    if (me.user.mustChange) return showSetPassword(me.user);
     const all = await api('/api/data');
     if (all.empty) return showImport(me.user);
     startApp(all.data, me.user, all);
