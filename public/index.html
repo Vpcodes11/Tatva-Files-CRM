@@ -515,7 +515,7 @@ function reindex() {
   indexColl('visits', D.visits); indexColl('bookings', D.bookings); indexColl('payments', D.payments); indexColl('clients', D.clients);
   indexColl('plots', Object.values(D.plots)); indexColl('expenses', D.expenses); indexColl('landowners', D.landowners);
   indexColl('advances', D.advances); indexColl('incentives', D.incentives); indexColl('registry', Object.values(D.registry));
-  indexColl('dastavej', Object.values(D.dastavej)); indexColl('ledger', D.contractors.flatMap(c => c.ledger)); indexColl('notes', D.notes);
+  indexColl('dastavej', Object.values(D.dastavej)); indexColl('ledger', D.contractors.flatMap(c => c.ledger)); indexColl('notes', D.notes); IDX.meta = D.settings ? {settings: D.settings} : {};
   if (derivedReady) rebuildDerived();
 }
 reindex();
@@ -993,7 +993,7 @@ function describe(coll, o) {
     clients: () => 'Client · ' + o.name, plots: () => 'Plot ' + o.no, expenses: () => 'Expense · ' + (o.particulars || ''), landowners: () => 'Sold plot · ' + (o.owner || ''),
     advances: () => 'Advance · ' + (o.remarks || ''), incentives: () => 'Incentive · ' + (o.client || ''), registry: () => 'Registry · plot ' + o.plot,
     dastavej: () => 'Dastavej · plot ' + o.plot, ledger: () => 'Contractor ledger · ' + (o.particular || ''),
-    notes: () => 'Remark · ' + ((clientById[o.client] || {}).name || '') + ' · ' + String(o.text || '').slice(0, 40), contractors: () => 'Contractor · ' + (o.name || '')}[coll]();
+    notes: () => 'Remark · ' + ((clientById[o.client] || {}).name || '') + ' · ' + String(o.text || '').slice(0, 40), contractors: () => 'Contractor · ' + (o.name || ''), meta: () => 'Settings'}[coll]();
 }
 
 // ---------- uploads (this tab only) ----------
@@ -1136,7 +1136,7 @@ function renderNavItems(cur) {
     ['expenses', 'Site expenses', 'coins', D.expenses.length], ['incentives', 'Incentives', 'award', D.incentives.length]];
   if (isAgent()) { $('#nav').innerHTML = '<div class="navlabel">Files</div>' + NAV.filter(([k]) => AGENT_PAGES.includes(k)).map(([k, l, i, c]) => `<a class="${cur === k ? 'on' : ''}" data-go="#/${k}">${ico(i)}${esc(k === 'incentives' ? 'My incentives' : l)}${c != null ? `<span class="ct">${c}</span>` : ''}</a>`).join(''); return; }
   $('#nav').innerHTML = '<div class="navlabel">Files</div>' + NAV.map(([k, l, i, c]) => `<a class="${cur === k ? 'on' : ''}" data-go="#/${k}">${ico(i)}${esc(l)}${c != null ? `<span class="ct">${c}</span>` : ''}</a>`).join('') +
-    `<div class="navlabel">Admin</div>${ME.role !== 'Agent' ? `<a class="${cur === 'users' ? 'on' : ''}" data-go="#/users">${ico('users')}Users</a>` : ''}<a class="${cur === 'history' ? 'on' : ''}" data-go="#/history">${ico('clock')}Edit history<span class="ct">${store.edits.filter(e => !e.undone).length}</span></a><a class="${cur === 'check' ? 'on' : ''}" data-go="#/check">${ico('check')}Data check<span class="ct">${D.payments.filter(p => !p.clients.length).length}</span></a>${canDelete() ? `<a class="${cur === 'trash' ? 'on' : ''}" data-go="#/trash">${ico('clock')}Deleted items</a>` : ''}${ME.role !== 'Agent' ? `<a class="${cur === 'backups' ? 'on' : ''}" data-go="#/backups">${ico('shield')}Backups</a>` : ''}${canExport() ? `<a data-expall>${ico('check')}Export all to Excel</a>` : ''}`;
+    `<div class="navlabel">Admin</div>${ME.role !== 'Agent' ? `<a class="${cur === 'users' ? 'on' : ''}" data-go="#/users">${ico('users')}Users</a>` : ''}<a class="${cur === 'history' ? 'on' : ''}" data-go="#/history">${ico('clock')}Edit history<span class="ct">${store.edits.filter(e => !e.undone).length}</span></a><a class="${cur === 'check' ? 'on' : ''}" data-go="#/check">${ico('check')}Data check<span class="ct">${D.payments.filter(p => !p.clients.length).length}</span></a>${canDelete() ? `<a class="${cur === 'trash' ? 'on' : ''}" data-go="#/trash">${ico('clock')}Deleted items</a>` : ''}${ME.role !== 'Agent' ? `<a class="${cur === 'backups' ? 'on' : ''}" data-go="#/backups">${ico('shield')}Backups</a>` : ''}${ME.role === 'Super admin' ? `<a class="${cur === 'settings' ? 'on' : ''}" data-go="#/settings">${ico('shield')}Settings</a>` : ''}${canExport() ? `<a data-expall>${ico('check')}Export all to Excel</a>` : ''}`;
 }
 const V = {};
 const plotView = {mode: 'list', hl: new Set(), before: false, after: true};
@@ -1231,7 +1231,7 @@ const openAddVisit = () => {
   <label>Status${chips('deal', ['Follow up', ...(ROLE() !== 'Agent' ? ['Booked'] : []), 'Lapsed', 'Hold', 'Book'], 'Follow up')}</label>
   <div id="nv_deal" style="display:none;gap:12px">
     <label>Plot * <span class="muted">(unsold plots only)</span><select id="nv_plot"><option value="">Choose a plot</option>${freePlots().map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
-    <div class="g2" id="nv_holdf"><label>Hold amount<input id="nv_hamt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="1100"></label><label>Hold paid by${modeSel('nv_hmode', 'Cash')}</label></div>
+    <div class="g2" id="nv_holdf"><label>Hold amount<input id="nv_hamt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="${SET().holdAmount}"></label><label>Hold paid by${modeSel('nv_hmode', 'Cash')}</label></div>
     <div class="g2" id="nv_bookf"><label>Final amount *<input id="nv_final" type="text" inputmode="numeric" class="amt" autocomplete="off" placeholder="Agreed price"></label><label>Booking amount<input id="nv_bamt" type="text" inputmode="numeric" class="amt" autocomplete="off"></label><label>Paid by${modeSel('nv_bmode', 'Cheque')}</label></div>
   </div>
   <label>Remark<textarea id="nv_remark" rows="3" placeholder="Anything about the visit: people, budget, plots liked, what to talk about next…"></textarea></label>`, 'Save visit', () => saveNew('visit'), true);
@@ -1266,7 +1266,7 @@ function renderDet(sel) {
 }
 // Cheque → "Cheque name": Anjanee Infraspace / Tradeprop Realty Pvt. Ltd. / Other (type any other name). The typed or
 // chosen name is kept in the normal text box (hidden unless Other), so saving works the same as before.
-const CHEQUE_NAMES = ['Anjanee Infraspace', 'Tradeprop Realty Pvt. Ltd.'];
+const CHEQUE_NAMES = ['Anjanee Infraspace Limited', 'Tradeprop Realty Pvt. Ltd.'];
 const chequeFor = (mode, f) => f === 'payName' && /cheque/i.test(String(mode || ''));
 const chequePickHtml = (id, cur) => { const other = !!cur && !CHEQUE_NAMES.includes(cur);
   return `<select data-chqpick="${id}"><option value="">Choose who the cheque is for</option>${CHEQUE_NAMES.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="__other"${other ? ' selected' : ''}>Other (type the name)</option></select>`; };
@@ -1321,7 +1321,7 @@ function flowDlg(ds) {
     <div class="g2"><label>Client name *<input id="fh_name" value="${esc(nm)}"${c0 ? ' disabled' : ''}></label><label>Phone<input id="fh_phone" value="${esc(ph)}" inputmode="numeric" maxlength="14"${c0 ? ' disabled' : ''}></label></div>
     <div id="fh_match"></div>
     <label>Plot * <span class="muted">(only plots that are still unsold: ${free.length})</span><select id="fh_plot"><option value="">Choose a plot</option>${free.map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
-    <div class="g2"><label>Hold amount<input id="fh_amt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="1100"></label><label>Hold date *<input id="fh_date" type="date" value="${today()}"></label></div>
+    <div class="g2"><label>Hold amount<input id="fh_amt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="${SET().holdAmount}"></label><label>Hold date *<input id="fh_date" type="date" value="${today()}"></label></div>
     <div class="g2"><label>Paid by${modeSel('fh_mode', 'Cash')}</label><span></span></div><label>Agent <span class="muted">(choose one or more)</span>${agentChips(v ? v.by : '', 'fh_by')}</label>
     <label>Note<input id="fh_note" placeholder="Optional"></label>`, 'Save hold', () => {
       const name = c0 ? c0.name : $('#fh_name').value.trim(); const phone = c0 ? c0.phone : $('#fh_phone').value.replace(/\D/g, '') || null;
@@ -1786,10 +1786,15 @@ const addExpenseForm = () => `<div class="card"><h2>New site expense</h2><div cl
 // ---------- Incentives ----------
 // Same formula as the Incentive Calculation sheet: Final = Slab × (rate ÷ ₹5,750) × (size ÷ 200) − Advance,
 // where rate = Sold at ÷ size. Worked out live, so editing Slab / Size / Sold at / Advance updates Final.
-const STD_RATE = 5750;
+// Settings page (Super admin): default hold amount and the incentive standard rate. Saved as records coll 'meta', id
+// 'settings' (D.settings). New incentive rows keep the rate they were made with (standardRate on the row).
+const SETTINGS_DEFAULT = {holdAmount: 1100, incRate: 5750};
+const SET = () => ({...SETTINGS_DEFAULT, ...(D.settings || {})});
+const stdRate = () => Number(SET().incRate) || SETTINGS_DEFAULT.incRate;
+const STD_RATE = SETTINGS_DEFAULT.incRate;
 const incRawRate = x => x.sellAmount && x.size ? x.sellAmount / x.size : x.actualRate ?? null;
 const incRate = x => { const r = incRawRate(x); return r == null ? null : Math.round(r * 100) / 100; };
-const incFinal = x => { const r = incRawRate(x); return x.slab != null && r && x.size ? Math.round((x.slab * r / (x.standardRate || STD_RATE) * x.size / 200 - (x.advance || 0)) * 100) / 100 : x.final ?? null; };
+const incFinal = x => { const r = incRawRate(x); return x.slab != null && r && x.size ? Math.round((x.slab * r / (x.standardRate || stdRate()) * x.size / 200 - (x.advance || 0)) * 100) / 100 : x.final ?? null; };
 // Booked plots with no incentive row, from the day the Incentive Calculation sheet starts (older bookings keep the
 // incentive columns of the booking list, shown under "By agent").
 const incFrom = () => D.incentives.map(x => x.bookingDate).filter(Boolean).sort()[0] || '';
@@ -1805,7 +1810,7 @@ function incentiveDlg() {
     const b = bookingById[$('#ni_bk').value]; const err = m => { $('#dlg_err').textContent = m; }; const nv = i => $(i).value === '' ? null : Number($(i).value);
     if (!b) return err('Choose the booking.'); if (!$('#ni_by').value) return err('Choose the agent.'); if (nv('#ni_slab') == null) return err('Enter the slab amount.');
     const x = {id: 'IN' + stamp(), row: 0, by: $('#ni_by').value, client: b.client, plot: b.plot, bookingDate: b.bookingDate || b.holdDate || null, size: nv('#ni_size'), sellAmount: nv('#ni_sell'),
-      standardRate: STD_RATE, type: $('#ni_type').value, slab: nv('#ni_slab'), advance: nv('#ni_adv') || 0, pending: null, sr: maxSr(D.incentives) + 1, added: true};
+      standardRate: stdRate(), type: $('#ni_type').value, slab: nv('#ni_slab'), advance: nv('#ni_adv') || 0, pending: null, sr: maxSr(D.incentives) + 1, added: true};
     x.actualRate = incRate(x); x.final = incFinal(x); x.pending = x.final;
     const sn = snap(); D.incentives.push(x); closeDlg(); commit(sn, [{type: 'add', what: 'Incentive added', label: x.by + ' · plot ' + x.plot, amount: x.final}], 'Incentive saved for ' + x.by);
   }, true);
@@ -1827,7 +1832,7 @@ V.incentives = () => {
     {k: 'type', label: 'Type', get: x => x.type, cell: x => ed('incentives', x, 'type', 'select', 'incType')},
     {k: 'slab', label: 'Slab', type: 'money', get: x => x.slab, cell: x => ed('incentives', x, 'slab', 'money')},
     {k: 'adv', label: 'Advance', type: 'money', get: x => x.advance, cell: x => ed('incentives', x, 'advance', 'money')},
-    {k: 'final', label: 'Final', type: 'money', get: incFinal, cell: x => `<b title="Slab × (rate ÷ ₹5,750) × (size ÷ 200) − advance">${inr(incFinal(x))}</b>`},
+    {k: 'final', label: 'Final', type: 'money', get: incFinal, cell: x => `<b title="Slab × (rate ÷ ${inr(x.standardRate || stdRate())}) × (size ÷ 200) − advance">${inr(incFinal(x))}</b>`},
     {k: 'pend', label: 'Pending', type: 'money', get: x => x.pending, cell: x => ed('incentives', x, 'pending', 'money')}], D.incentives, {totals: ['final', 'pend'], noun: 'rows'});
   const bk = D.bookings.filter(b => b.incentiveStatus || b.incentiveReleased || b.incentivePending);
   const agents = {}; bk.filter(b => !/pratik/i.test(b.by || '')).forEach(b => { const a = b.by || 'Not marked'; const g = agents[a] = agents[a] || {name: a, n: 0, rel: 0, pend: 0}; g.n++; g.rel += b.incentiveReleased || 0; g.pend += b.incentivePending || 0; });
@@ -1835,9 +1840,9 @@ V.incentives = () => {
     {k: 'n', label: 'Bookings', type: 'num', get: g => g.n}, {k: 'rel', label: 'Released', type: 'money', get: g => g.rel}, {k: 'pend', label: 'Pending', type: 'money', get: g => g.pend}],
     Object.values(agents).sort((x, y) => y.n - x.n), {totals: ['rel', 'pend'], noun: 'agents'});
   const miss = isAgent() ? 0 : incMissing().length;
-  if (isAgent()) return crumbs([['Files'], ['My incentives']]) + `<h1>My incentives</h1><p class="sub">Your incentive rows (view only). Final = Slab × (rate ÷ 5,750) × (size ÷ 200) − Advance. Ask an Admin if something is missing.</p>
+  if (isAgent()) return crumbs([['Files'], ['My incentives']]) + `<h1>My incentives</h1><p class="sub">Your incentive rows (view only). Final = Slab × (rate ÷ ${Number(stdRate()).toLocaleString('en-IN')}) × (size ÷ 200) − Advance. Ask an Admin if something is missing.</p>
   <h2 style="font-size:15px;margin:0 0 8px">Calculation</h2>${t.html}<h2 style="font-size:15px;margin:18px 0 8px">From the booking list</h2>${a.html}`;
-  return crumbs([['Files'], ['Incentives']]) + `<div class="row" style="justify-content:space-between"><h1>Incentives</h1><button class="btn primary" data-addinc>+ Add incentive</button></div><p class="sub">Standard rate ₹5,750 /sq yd. Final = Slab × (rate ÷ 5,750) × (size ÷ 200) − Advance, worked out automatically.</p>
+  return crumbs([['Files'], ['Incentives']]) + `<div class="row" style="justify-content:space-between"><h1>Incentives</h1><button class="btn primary" data-addinc>+ Add incentive</button></div><p class="sub">Standard rate ${inr(stdRate())} /sq yd (Super admin can change it in Settings). Final = Slab × (rate ÷ ${Number(stdRate()).toLocaleString('en-IN')}) × (size ÷ 200) − Advance, worked out automatically.</p>
   ${miss ? `<div class="note">${miss} plot${miss > 1 ? 's' : ''} booked since ${fd(incFrom())} ${miss > 1 ? 'have' : 'has'} no incentive row yet. Use <b>+ Add incentive</b> to add ${miss > 1 ? 'them' : 'it'}.</div>` : ''}
   <h2 style="font-size:15px;margin:0 0 8px">Calculation</h2>${t.html}<h2 style="font-size:15px;margin:18px 0 8px">By agent (booking list)</h2>${a.html}`;
 };
@@ -2122,6 +2127,27 @@ V.check = () => {
   ${S.registerPlotsNotInPlotList.length ? `<div class="card"><h2>Plot numbers in the registers that are not in the Plot List</h2><p class="muted" style="margin:0">${S.registerPlotsNotInPlotList.map(esc).join(', ')}</p></div>` : ''}`;
 };
 
+V.settings = () => {
+  if (ME.role !== 'Super admin') return '<h1>Not available</h1><p class="sub">Only a Super admin can change the settings.</p>';
+  const st = SET();
+  return crumbs([['Admin'], ['Settings']]) + `<h1>Settings</h1><p class="sub">Company-wide numbers the forms use. Only a Super admin can change them; every change is in the Edit history.</p>
+  <div class="card" style="max-width:640px"><div class="g2">
+    <label>Default hold amount (₹)<input id="st_hold" ${AMT_ATTR} value="${st.holdAmount}"><small class="muted">Filled in when someone takes a hold (they can still change it).</small></label>
+    <label>Incentive standard rate (₹ per sq yd)<input id="st_rate" ${AMT_ATTR} value="${st.incRate}"><small class="muted">Used for new incentive rows: Final = Slab × (rate ÷ this) × (size ÷ 200) − Advance. Existing rows keep the rate they were made with.</small></label>
+  </div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" data-savesettings>Save settings</button></div></div>`;
+};
+function saveSettings() {
+  const hold = Number($('#st_hold').value), rate = Number($('#st_rate').value);
+  if (!(hold > 0)) return toast('Enter the default hold amount.');
+  if (!(rate > 0)) return toast('Enter the incentive standard rate.');
+  const before = SET(), next = {...(D.settings || {}), id: 'settings', holdAmount: hold, incRate: rate};
+  if (before.holdAmount === hold && before.incRate === rate) return toast('Nothing changed.');
+  const ops = [];
+  if (D.settings) { if (before.holdAmount !== hold) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'holdAmount', value: hold, label: 'Settings · Default hold amount'});
+    if (before.incRate !== rate) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'incRate', value: rate, label: 'Settings · Incentive standard rate'}); }
+  else ops.push({op: 'put', coll: 'meta', id: 'settings', data: next}, {op: 'step', type: 'add', data: {what: 'Settings saved', label: `Hold ${inr(hold)} · incentive rate ${inr(rate)}`}});
+  sendOps(ops).then(() => { D.settings = next; reindex(); toast('Settings saved'); render(); }).catch(e => toast(e.message));
+}
 function problems() {
   const go = (h, s) => `<a data-go="${h}" style="color:var(--accent);cursor:pointer">${esc(s)}</a>`;
   const cl = c => go('#/client/' + c.id, c.name);
@@ -2181,6 +2207,7 @@ function render() {
   else if (v === 'users') html = V.users();
   else if (v === 'trash') html = V.trash();
   else if (v === 'backups') html = V.backups();
+  else if (v === 'settings') html = V.settings();
   else if (v === 'incentives') html = V.incentives();
   else if (v === 'history') html = V.history();
   else if (v === 'check') html = V.check();
@@ -2218,6 +2245,7 @@ document.addEventListener('click', e => {
   const pv = t.closest('[data-pv]'); if (pv) { plotView.mode = pv.dataset.pv; render(); return; }
   if (t.closest('[data-addvisit]')) { openAddVisit(); return; }
   if (t.closest('[data-addcon]')) { contractorDlg(); return; }
+  if (t.closest('[data-savesettings]')) { saveSettings(); return; }
   if (t.closest('[data-addinc]')) { incentiveDlg(); return; }
   const rg = t.closest('[data-reg]'); if (rg) { e.preventDefault(); registerDlg(rg.dataset.reg); return; }
   if (t.closest('[data-anjpay]')) { anjaneeDlg(); return; }

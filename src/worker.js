@@ -5,7 +5,7 @@ const ROLES = ['Agent', 'Admin', 'Super admin'];
 const SESSION_DAYS = 30;
 const MAX_FAILED = 8;          // failed logins before a 15-minute lock
 const COLLS = new Set(['visits', 'clients', 'bookings', 'payments', 'plots', 'expenses', 'landowners', 'advances',
-  'incentives', 'registry', 'dastavej', 'ledger', 'contractors', 'plotOwners', 'notes']);
+  'incentives', 'registry', 'dastavej', 'ledger', 'contractors', 'plotOwners', 'notes', 'meta']);
 
 // ---------- database tables (created automatically the first time) ----------
 const SCHEMA = [
@@ -32,8 +32,28 @@ async function ensureSchema(env) {
   await migrateConvertedToBooked(env);
   await migratePayModes(env);
   await migrateMouOpted(env);
+  await migrateAnjaneeName(env);
   if (!(await env.DB.prepare('SELECT COUNT(*) AS n FROM backups').first('n')) && (await env.DB.prepare('SELECT COUNT(*) AS n FROM records').first('n'))) await makeBackup(env, 'manual', 'First backup', 'automatic');
   schemaReady = true;
+}
+
+// One-time change (Dec 2026): the cheque name "Anjanee Infraspace" is now the full name "Anjanee Infraspace Limited".
+async function migrateAnjaneeName(env) {
+  const done = await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_anjanee_name'").first('value');
+  if (done) return;
+  const rows = await env.DB.prepare("SELECT coll, id, data FROM records WHERE coll IN ('payments', 'bookings') AND data LIKE '%Anjanee Infraspace%'").all();
+  const stmts = [];
+  for (const r of rows.results) {
+    const o = JSON.parse(r.data);
+    if (String(o.payName || '').trim().toLowerCase() !== 'anjanee infraspace') continue;
+    o.payName = 'Anjanee Infraspace Limited';
+    stmts.push(env.DB.prepare("UPDATE records SET data = ? WHERE coll = ? AND id = ?").bind(JSON.stringify(o), r.coll, r.id));
+  }
+  for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migr_anjanee_name', ?)").bind(String(stmts.length)),
+    env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'")
+  ]);
 }
 
 // One-time change (Nov 2026): the MOU section starts with "MOU: Opted / Not opted". Bookings whose old MOU column
@@ -383,6 +403,8 @@ async function apiOps(env, req, user) {
     if (op.op === 'patch' || op.op === 'put' || op.op === 'del') {
       if (!COLLS.has(op.coll) || typeof op.id !== 'string' || !op.id || op.id.length > 100) return fail(400, 'Unknown record.');
     }
+    if (op.coll === 'meta' && (op.op === 'del' || op.id !== 'settings' || user.role !== 'Super admin'))
+      return fail(403, 'Only a Super admin can change the settings.');
     if (op.op === 'patch' && op.undoOf) {
       // Undo (owner, Nov 27 2026): a Super admin can undo anyone's change, an Admin only an Agent's or their own,
       // an Agent only their own.
