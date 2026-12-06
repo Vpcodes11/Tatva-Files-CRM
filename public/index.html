@@ -1469,7 +1469,7 @@ V.clients = () => {
     {k: 'paid', label: 'Paid till now', type: 'money', nofilter: true, get: c => clientPaid(c) || null},
     {k: 'remark', label: 'Remark', nofilter: true, get: c => (clientRemark(c) || {}).text || null, cell: c => { const r = clientRemark(c);
       // one layout for every row: the remark on one line, where/when it was said under it, and the + button on the right
-      return `<div class="crm"><div class="crm-t">${r ? `<span class="one" title="${esc(r.text)}">${esc(r.text)}</span><small>${esc(r.kind)}${r.date ? ' · ' + fd(r.date) : ''}</small>` : '<span class="muted">No remark yet</span>'}</div><button type="button" class="addq crm-add" data-note="${esc(c.id)}" title="Add what the client said on a call" aria-label="Add remark">+</button></div>`; }}
+      return `<div class="crm"><div class="crm-t">${r ? `<span class="one" title="${esc(r.text)}">${esc(r.text)}</span><small>${esc(r.kind)}${r.date ? ' · ' + fd(r.date) : ''}</small>` : '<span class="muted">No remark yet</span>'}</div><button type="button" class="addq" data-note="${esc(c.id)}" title="Add what the client said on a call">+ Remark</button></div>`; }}
   ];
   const grp = c => { const s = clientStatus(c)[0]; return s === 'On hold' || s === 'Lapsed' ? s : 'Booked'; };
   const G = ['Booked', 'On hold', 'Lapsed']; const n = Object.fromEntries(G.map(g => [g, D.clients.filter(c => grp(c) === g).length]));
