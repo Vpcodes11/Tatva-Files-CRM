@@ -23,5 +23,9 @@ with sync_playwright() as p:
         if (!m || n(m[1]) !== n(x.paid) || !f || n(f[1]) !== n(x.fin)) out.push(x.go); }
       return out; }""")
     ok(not bad, 'every client: Clients list Final amount and Paid till now = the folder (%s)' % bad[:5])
+    menu = pg.evaluate("document.querySelector('#nav a[data-go=\"#/history\"] .ct').textContent.trim()")
+    q("location.hash='#/history'"); pg.wait_for_timeout(300)
+    rows = pg.evaluate("document.querySelectorAll('#view tbody tr:not(.tot)').length")
+    ok(menu == str(rows), 'Edit history menu count = rows on the page (%s / %s)' % (menu, rows))
     ok(not errs, 'no page errors %s' % errs[:3])
     b.close()
