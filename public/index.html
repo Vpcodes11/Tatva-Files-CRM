@@ -2139,6 +2139,50 @@ function myPasswordDlg() {
   });
 }
 
+// ---------- Linking a bank line to a client (Data check) ----------
+// Suggests the client a bank line most likely belongs to: words of a client's name found in the line
+// ("bhattkushang" → Kushang Bhatt) and plot numbers in the line that are the client's plots. Only a suggestion:
+// a person confirms it with "Link to client".
+const PAY_COMMON = new Set(['bhai', 'bhaai', 'mam', 'maam', 'sir', 'ben', 'behen', 'patel', 'shah', 'bhatt', 'desai', 'mehta', 'kumar', 'thakor', 'parmar', 'prajapati', 'solanki', 'chauhan', 'rathod', 'sahil', 'makwana',
+  'road', 'nagar', 'society', 'park', 'city', 'colony', 'bank', 'cash', 'refund', 'test', 'online', 'other']); // places and bank words are not names
+function paySuggest(p) {
+  const t = String(p.text || '').toLowerCase(), toks = t.split(/[^a-z]+/).filter(Boolean);
+  const has = w => toks.some(k => k === w || (w.length >= 5 && k.length > w.length && (k.startsWith(w) || k.endsWith(w)))); // "bhattkushang" has "kushang"
+  const nums = new Set((t.match(/(?<![\d/.-])\d{1,3}(?![\d/.-])/g) || []).filter(n => /plot/.test(t) || n.length === 3));
+  const out = [];
+  D.clients.forEach(c => {
+    let score = 0; const why = [];
+    const words = [...new Set([c.name, ...(c.otherNames || [])].join(' ').toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 4))];
+    words.forEach(w => { if (has(w)) { score += PAY_COMMON.has(w) ? 1 : 3; if (!PAY_COMMON.has(w)) why.push('name'); } });
+    clientPlots(c).forEach(pl => { if (nums.has(String(pl))) { score += 2; why.push('plot ' + pl); } });
+    if (score >= 3 && why.length) out.push({c, score, why: [...new Set(why)].join(', ')});
+  });
+  out.sort((a, b) => b.score - a.score);
+  return out.length && (out.length === 1 || out[0].score > out[1].score) ? out.slice(0, 1) : out.slice(0, 2).filter(x => x.score >= 5);
+}
+function linkPayDlg(pid) {
+  const p = D.payments.find(x => x.id === pid); if (!p) return;
+  const sug = paySuggest(p).map(x => x.c), rest = D.clients.filter(c => !sug.includes(c)).sort((a, b) => a.name.localeCompare(b.name));
+  const opt = c => `<option value="${esc(c.id)}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}${clientPlots(c).length ? ' · plot ' + esc(clientPlots(c).join(', ')) : ''}</option>`;
+  openDlg('Link to client', 'Payment Sr. ' + esc(p.sr) + ' · ' + fd(p.date) + ' · ' + inr(p.amount), `
+    <div class="note" style="margin:0">${esc(p.text || '')}</div>
+    <label>Client *<select id="lp_c"><option value="">Choose the client</option>${sug.length ? `<optgroup label="Suggested">${sug.map(opt).join('')}</optgroup><optgroup label="All clients">` : ''}${rest.map(opt).join('')}${sug.length ? '</optgroup>' : ''}</select></label>
+    <label>Plot<select id="lp_p"><option value="">Not for one plot</option></select></label>
+    <p class="muted" style="margin:0">This payment will count in that client's Paid till now. The amount is not changed. If it was wrong, undo it in Edit history.</p>`, 'Link payment', () => {
+      const cid = $('#lp_c').value; if (!cid) { $('#dlg_err').textContent = 'Choose the client.'; return false; }
+      if (saving) return false; saving = true;
+      const plots = $('#lp_p').value ? [$('#lp_p').value] : [];
+      const label = 'Payment Sr. ' + p.sr + ' · linked to ' + clientById[cid].name;
+      return sendOps([{op: 'patch', coll: 'payments', id: p.id, field: 'clients', value: [cid], label}, {op: 'patch', coll: 'payments', id: p.id, field: 'plots', value: plots, label}])
+        .then(() => { setF('payments', p, 'clients', [cid]); setF('payments', p, 'plots', plots); reindex(); closeDlg(); render(); toast('Linked to ' + clientById[cid].name); })
+        .catch(e => { $('#dlg_err').textContent = e.message; return false; }).finally(() => { saving = false; });
+    });
+  const fill = () => { const c = clientById[$('#lp_c').value]; const pl = c ? clientPlots(c) : [];
+    const guess = pl.find(x => new RegExp('(^|\\D)' + x + '(\\D|$)').test(p.text || ''));
+    $('#lp_p').innerHTML = '<option value="">Not for one plot</option>' + pl.map(x => `<option value="${esc(x)}"${x === guess || pl.length === 1 ? ' selected' : ''}>Plot ${esc(x)}</option>`).join(''); };
+  $('#lp_c').addEventListener('change', fill);
+  if (sug.length === 1) { $('#lp_c').value = sug[0].id; fill(); }
+}
 // ---------- Data check ----------
 V.check = () => {
   const S = D.summary; const un = D.payments.filter(p => !p.clients.length);
@@ -2146,7 +2190,10 @@ V.check = () => {
   <div class="stats">${[['Site visits', D.visits.length], ['Plots', Object.keys(D.plots).length], ['Client folders', D.clients.length], ['Booking rows', D.bookings.length], ['Payments', D.payments.length], ['Payments linked', D.payments.length - un.length], ['Site expenses', D.expenses.length]].map(([k, v]) => `<div class="stat"><small>${k}</small><div>${v}</div></div>`).join('')}</div>
   <div class="card"><h2>Fixed while loading</h2><ul style="margin:0;padding-left:18px;color:var(--ink2)"><li>Dates that Excel had read with day and month swapped were corrected.</li><li>Phone numbers stored as numbers were turned back into 10-digit numbers.</li><li>Agent names written in different ways were merged (for example LAKSHIT, Lakhshit and Lakshit).</li><li>"Done" in the visit list is shown as "Booked".</li></ul></div>
   <h2 style="font-size:15px;margin:0 0 8px">${un.length} payments not linked to a client</h2>
-  ${tbl('unlinked', [{k: 'sr', label: 'Sr.', type: 'num', get: p => p.sr}, {k: 'date', label: 'Date', type: 'date', get: p => p.date}, {k: 'text', label: 'Entry in sheet', get: p => p.text}, {k: 'amt', label: 'Amount', type: 'money', get: p => p.amount}], un, {totals: ['amt'], totalIf: received, noun: 'payments'}).html}
+  <p class="muted" style="margin:0 0 8px">Bank lines that don't say whose money it is. Where the line names a client or a plot, the CRM suggests who it is — check it, then press <b>Link to client</b>. The payment then counts in that client's Paid till now (undo it in Edit history if it was wrong).</p>
+  ${tbl('unlinked', [{k: 'sr', label: 'Sr.', type: 'num', get: p => p.sr}, {k: 'date', label: 'Date', type: 'date', get: p => p.date}, {k: 'text', label: 'Entry in sheet', get: p => p.text}, {k: 'amt', label: 'Amount', type: 'money', get: p => p.amount},
+    {k: 'sug', label: 'Suggested client', get: p => { const g = paySuggest(p); return g.length ? g.map(x => x.c.name).join(' or ') : ''; }, cell: p => { const g = paySuggest(p); return g.length ? g.map(x => `<a data-go="#/client/${esc(x.c.id)}">${esc(x.c.name)}</a> <span class="muted">(${esc(x.why)})</span>`).join('<br>') : '<span class="muted">No clue in the bank line</span>'; }},
+    {k: 'act', label: '', nofilter: true, get: () => '', cell: p => `<button class="btn small" type="button" data-linkpay="${esc(p.id)}">Link to client</button>`}], un, {totals: ['amt'], totalIf: received, noun: 'payments'}).html}
   ${problems()}
   ${S.registerPlotsNotInPlotList.length ? `<div class="card"><h2>Plot numbers in the registers that are not in the Plot List</h2><p class="muted" style="margin:0">${S.registerPlotsNotInPlotList.map(esc).join(', ')}</p></div>` : ''}`;
 };
@@ -2271,6 +2318,7 @@ document.addEventListener('click', e => {
   const lg = t.closest('[data-ledger]'); if (lg) { ledgerDlg(lg.dataset.ledger); return; }
   const fu = t.closest('[data-fu]'); if (fu) { e.preventDefault(); followUpDlg(fu.dataset.fu); return; }
   const nt = t.closest('[data-note]'); if (nt) { e.preventDefault(); noteDlg(nt.dataset.note); return; }
+  const lp = t.closest('[data-linkpay]'); if (lp) { e.preventDefault(); linkPayDlg(lp.dataset.linkpay); return; }
   const add = t.closest('[data-add]'); if (add) { showAdd = add.dataset.add || null; render(); return; }
   const sv = t.closest('[data-save]'); if (sv) { saveNew(sv.dataset.save); return; }
   const un = t.closest('[data-undo]'); if (un) { undo(+un.dataset.undo); return; }
