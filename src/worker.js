@@ -253,14 +253,21 @@ async function lapseRefusal(env, cur, next, getRec) {
 // plots and the office modules are view-only for agents.
 const AGENT_NO = 'Agents can add and edit site visits and take a hold from a site visit. Everything else is done by an Admin.';
 async function agentRefusal(ops, getRec) {
+  // A new client folder, its hold booking and its hold payment are only accepted together, as one new hold
+  // (step 'hold'); never a payment or booking added to an existing folder (audit, Dec 2026).
+  const isHold = ops.some(o => o.op === 'step' && o.type === 'hold');
+  const fresh = async coll => { const ids = new Set(); for (const o of ops) if (o.op === 'put' && o.coll === coll && typeof o.id === 'string' && !(await getRec(coll, o.id))) ids.add(o.id); return ids; };
+  const newClients = await fresh('clients'), newBookings = await fresh('bookings');
   for (const op of ops) {
     if (op.op === 'step') { if (!['visit', 'hold'].includes(op.type)) return AGENT_NO; continue; }
     if (op.op === 'del') return 'Only a Super admin can delete.';
     if (op.coll === 'visits') continue;
     if (op.op !== 'put') return AGENT_NO;
     const cur = await getRec(op.coll, op.id), d = op.data || {};
-    if (['clients', 'payments'].includes(op.coll) && !cur) continue;
-    if (op.coll === 'bookings' && !cur && /hold/i.test(d.outcome || '')) continue;
+    if (op.coll === 'clients' && !cur && isHold && (d.bookings || []).every(id => newBookings.has(id))) continue;
+    if (op.coll === 'bookings' && !cur && isHold && /hold/i.test(d.outcome || '') && newClients.has(d.cid)) continue;
+    if (op.coll === 'payments' && !cur && isHold && /^hold amount/i.test(d.text || '') && !d.dpOf && !d.refundOf && !d.kind
+      && Array.isArray(d.clients) && d.clients.length > 0 && d.clients.every(id => newClients.has(id))) continue;
     if (op.coll === 'plots' && cur) {
       // only the status may change (id / sr are bookkeeping and may or may not be stored on the plot)
       const same = [...new Set([...Object.keys(cur), ...Object.keys(d)])].filter(k => !['status', 'id', 'sr'].includes(k)).every(k => JSON.stringify(cur[k] ?? null) === JSON.stringify(d[k] ?? null));
