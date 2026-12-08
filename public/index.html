@@ -873,6 +873,7 @@ function addPencils(root) {
   const mk = (scope, title) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pen'; b.title = title; b.setAttribute('aria-label', title); b.innerHTML = PEN; b._scope = scope; b._title = title; return b; };
   // tables: one pencil per row
   root.querySelectorAll('table').forEach(tb => {
+    if (tb.querySelector('tbody tr.click[data-go]')) return; // main lists (Site visits, Clients, Plots …): no pencil — open the row and edit inside (owner, Dec 2026)
     const rows = [...tb.querySelectorAll('tbody tr')].filter(r => r.querySelector('.ed[data-e]')); if (!rows.length) return;
     const heads = [...tb.querySelectorAll('thead th')].map(th => th.textContent.replace(/\s+/g, ' ').trim());
     tb.querySelectorAll('thead tr, tfoot tr').forEach(r => { const c = document.createElement(r.parentNode.tagName === 'THEAD' ? 'th' : 'td'); c.className = 'pcell'; r.appendChild(c); });

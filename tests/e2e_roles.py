@@ -43,7 +43,9 @@ with sync_playwright() as p:
     qa("location.hash='#/plot/109'"); g.wait_for_timeout(300); ok(qa("!document.querySelector('#view .pen, #view [data-mkrec], #view [data-reg]')"), 'Plot page: view only')
     # site visits: full use
     qa("location.hash='#/visits'"); g.wait_for_timeout(300)
-    ok(qa("!!document.querySelector('#view [data-addvisit]') && !!document.querySelector('#view [data-fu]') && !!document.querySelector('#view .pen')"), 'Site visits: Add visit, + FU and pencils are there')
+    ok(qa("!!document.querySelector('#view [data-addvisit]') && !!document.querySelector('#view [data-fu]') && !document.querySelector('#view tbody .pen')"), 'Site visits: Add visit and + FU are there; no pencils in the list')
+    qa("location.hash='#/visit/' + D.visits[0].id"); g.wait_for_timeout(300); ok(qa("!!document.querySelector('#view .pen')"), 'Site visit page: the agent edits there with the pencil')
+    qa("location.hash='#/visits'"); g.wait_for_timeout(300)
     vid = qa("D.visits.find(v => !v.client && !['Booked', 'Lapsed'].includes(vStatus(v)[0])).id")
     qa(f"document.querySelector('[data-fu=\"{vid}\"]').click()"); g.wait_for_timeout(300); g.fill('#fu_note', 'Agent follow-up'); g.click('[data-dlgok]'); g.wait_for_timeout(1500)
     ok('Agent follow-up' in q(f"fetch('/api/data').then(r => r.json()).then(j => j.data.visits.find(v => v.id === '{vid}').remark)"), 'Agent can add a follow-up to a visit')

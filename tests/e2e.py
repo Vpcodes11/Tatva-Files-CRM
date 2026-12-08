@@ -24,8 +24,11 @@ with sync_playwright() as p:
     # edit a visit name with the pencil
     a.evaluate("s => __dbg(s)", "location.hash='#/visits'"); a.wait_for_timeout(400)
     vid=a.evaluate("s => __dbg(s)", "document.querySelectorAll('tbody tr')[3].dataset.go.split('/')[2]"); old=a.evaluate("s => __dbg(s)", "IDX.visits['%s'].name"%vid)
-    a.click('tbody tr >> nth=3 >> .pen'); a.wait_for_timeout(200)
-    a.fill('#dlg_f1','Edited By Test'); a.click('[data-dlgok]'); a.wait_for_timeout(800)
+    ok(a.evaluate("s => __dbg(s)", "!document.querySelector('#view tbody .pen')"), 'Site visits list: no pencils in the rows (edit inside the visit)')
+    a.evaluate("s => __dbg(s)", f"location.hash='#/visit/{vid}'"); a.wait_for_timeout(400)
+    a.click('.card h2 .pen'); a.wait_for_timeout(200)
+    a.evaluate("s => __dbg(s)", "(() => { const i = [...document.querySelectorAll('.dlg label')].find(l => l.childNodes[0].textContent.trim() === 'Name').querySelector('input'); i.value = 'Edited By Test'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    a.click('[data-dlgok]'); a.wait_for_timeout(800)
     a.reload(); a.wait_for_selector('#nav a'); a.wait_for_timeout(300)
     ok(a.evaluate("s => __dbg(s)", f"IDX.visits['{vid}'].name")=='Edited By Test', 'pencil edit saved in database and survives reload')
     print(a.evaluate("s => __dbg(s)", "JSON.stringify(store.edits)"));ok(a.evaluate("s => __dbg(s)", "store.edits.length")==1 and a.evaluate("s => __dbg(s)", "store.edits[0].user")=='Pratik', 'edit history records who made the change')
