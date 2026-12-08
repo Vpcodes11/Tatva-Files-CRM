@@ -184,7 +184,7 @@ async function migrateVisitRemarks(env) {
 
 // ---------- helpers ----------
 const json = (data, status = 200, headers = {}) =>
-  new Response(JSON.stringify(data), {status, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers}});
+  new Response(JSON.stringify(data), {status, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers}});
 const fail = (status, error) => json({error}, status);
 const now = () => new Date().toISOString();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
