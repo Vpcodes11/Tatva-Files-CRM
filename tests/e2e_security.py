@@ -34,8 +34,8 @@ with sync_playwright() as p:
         r.post(U + '/api/users', headers=J, data=json.dumps({'name': nm, 'username': un, 'role': role, 'password': 'pass1234'}))
     users = {u['username']: u for u in r.get(U + '/api/users').json()['users']}
     D = r.get(U + '/api/data').json()['data']
-    def ctx(un, pw='pass1234'):
-        c = p.request.new_context(base_url=U); s = c.post(U + '/api/login', headers=J, data=json.dumps({'username': un, 'password': pw})).status; return c, s
+    def ctx(un, pw='pass1234', ip='10.0.0.1'):
+        c = p.request.new_context(base_url=U); s = c.post(U + '/api/login', headers={**J, 'cf-connecting-ip': ip}, data=json.dumps({'username': un, 'password': pw})).status; return c, s
     # 5) sign-out ends the session; a switched-off user is signed out at once
     c, _ = ctx('secadmin'); c.post(U + '/api/logout', headers=J, data='{}')
     ok(c.get(U + '/api/data').status == 401, 'after Sign out the old session no longer works')
@@ -43,8 +43,11 @@ with sync_playwright() as p:
     r.patch(U + '/api/users/%d' % users['secoff']['id'], headers=J, data=json.dumps({'active': False}))
     ok(off.get(U + '/api/data').status == 401 and ctx('secoff')[1] == 403, 'a switched-off user is signed out at once and cannot sign in')
     # 6) 8 wrong passwords lock the account for 15 minutes, even with the right password after
-    sts = [ctx('lockme', 'wrong-pass')[1] for _ in range(8)]
-    ok(sts == [401] * 8 and ctx('lockme')[1] == 429, 'after 8 wrong passwords the account is locked (right password refused: 429)')
+    sts = [ctx('lockme', 'wrong-pass', '10.9.9.9')[1] for _ in range(8)]
+    ok(sts == [401] * 8 and ctx('lockme', ip='10.9.9.9')[1] == 429, 'after 8 wrong passwords from one network, that network is locked out of the account (right password refused: 429)')
+    ok(ctx('lockme', ip='10.1.2.3')[1] == 200, 'the real user on another network can still sign in (a stranger cannot lock them out)')
+    sts = [ctx('nobody%d' % i, 'wrong-pass', '10.7.7.7')[1] for i in range(30)]
+    ok(sts == [401] * 30 and ctx('secagent', ip='10.7.7.7')[1] == 429 and ctx('secagent', ip='10.1.2.4')[1] == 200, 'after 30 wrong sign-ins from one network (any names) that network is locked out; others are not')
     # 7) Agent: only own data, only visits + a new hold
     ag, _ = ctx('secagent'); A = ag.get(U + '/api/data').json()
     ok(all(len(A['data'][k]) == 0 for k in ['expenses', 'landowners', 'advances', 'contractors']) and A['edits'] == [] and A['steps'] == [], 'Agent receives no expenses, register, partner, contractors, edit history or steps')
@@ -95,5 +98,33 @@ with sync_playwright() as p:
     st = ag.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'payments', 'id': 'PSEC2', 'data': fake, 'newSr': True}, {'op': 'step', 'type': 'hold', 'data': {}}]})).status
     ok(st == 403, 'a hold-looking payment for an existing client folder is refused, even with a hold step (got %s)' % st)
     ok(not any(x['id'] in ('PSEC1', 'PSEC2') for x in r.get(U + '/api/data').json()['data']['payments']), 'none of the sneaked-in payments exist')
+    ok(not errs, 'no page errors %s' % errs[:3])
+    b.close()
+    # 10) a hold for a client who already has a folder (same phone) goes into that folder — and only grows it
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome'); errs = []
+    pg = b.new_context(viewport={'width': 1440, 'height': 900}).new_page(); pg.on('pageerror', lambda x: errs.append(str(x)))
+    pg.goto(U + '/'); pg.wait_for_selector('#loginForm'); pg.fill('[name=username]', 'secagent'); pg.fill('[name=password]', 'pass1234'); pg.click('#loginForm button'); pg.wait_for_selector('#nav a', timeout=20000)
+    E = "s => __dbg(s)"
+    info = pg.evaluate(E, "(() => { const c = D.clients.find(c => c.phone && /^\\d{10}$/.test(c.phone) && clientStatus(c)[0] === 'Booked'); const v = D.visits.find(v => !v.client && !['Booked', 'Lapsed'].includes(vStatus(v)[0])); return {cid: c.id, phone: c.phone, vid: v.id, c: JSON.stringify(c)}; })()")
+    before = next(c for c in r.get(U + '/api/data').json()['data']['clients'] if c['id'] == info['cid'])
+    pg.evaluate(f"location.hash = '#/visit/{info['vid']}'"); pg.wait_for_timeout(300); pg.click('[data-flow=hold][data-vid]'); pg.wait_for_timeout(300)
+    pg.fill('#fh_phone', info['phone']); pg.wait_for_timeout(200)
+    plot = pg.evaluate("document.querySelectorAll('#fh_plot option')[1].value"); pg.select_option('#fh_plot', plot)
+    pg.click('[data-dlgok]'); pg.wait_for_timeout(1500)
+    S = r.get(U + '/api/data').json()['data']; after = next(c for c in S['clients'] if c['id'] == info['cid'])
+    ok(len(after['bookings']) == len(before['bookings']) + 1 and plot in after['plots'] and after['name'] == before['name'] and after['phone'] == before['phone'] and S['plots'][plot]['status'] == 'HOLD',
+       'Agent hold for a returning client goes into their existing folder (plot %s on Hold, folder otherwise unchanged)' % plot)
+    # but an Agent cannot use a hold to change anything else in an existing folder
+    cur = after
+    for what, change in [('rename an existing folder', {'name': 'Hacked'}), ('drop a booking from an existing folder', {'bookings': cur['bookings'][1:] + ['BSEC9']})]:
+        bk = {'id': 'BSEC9', 'cid': cur['id'], 'plot': '1', 'outcome': 'Plot On Hold'}
+        st = ag.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'clients', 'id': cur['id'], 'data': {**cur, 'bookings': cur['bookings'] + ['BSEC9'], **change}},
+              {'op': 'put', 'coll': 'bookings', 'id': 'BSEC9', 'data': bk, 'newSr': True}, {'op': 'step', 'type': 'hold', 'data': {}}]})).status
+        ok(st == 403, 'Agent cannot use a hold to %s (got %s)' % (what, st))
+    big = {'id': 'PSEC3', 'row': 0, 'text': 'Hold amount · plot 2', 'amount': 900000, 'mode': 'Cash', 'plots': ['2'], 'status': 'Received', 'clients': [cur['id']]}
+    st = ag.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'clients', 'id': cur['id'], 'data': {**cur, 'bookings': cur['bookings'] + ['BSEC8']}},
+          {'op': 'put', 'coll': 'bookings', 'id': 'BSEC8', 'data': {'id': 'BSEC8', 'cid': cur['id'], 'plot': '1', 'outcome': 'Plot On Hold'}, 'newSr': True},
+          {'op': 'put', 'coll': 'payments', 'id': 'PSEC3', 'data': big, 'newSr': True}, {'op': 'step', 'type': 'hold', 'data': {}}]})).status
+    ok(st == 403, 'a hold payment must be for the plot of the new hold (got %s)' % st)
     ok(not errs, 'no page errors %s' % errs[:3])
     b.close()

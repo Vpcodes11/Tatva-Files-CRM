@@ -3,3 +3,8 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Content-Security-Policy on the live address only (the local test server needs a test hook that this policy blocks).
+# The same policy is checked in tests/e2e_csp.py. The page loads nothing from other websites.
+https://tatva-crm.vaistack-cs.workers.dev/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

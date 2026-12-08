@@ -3,7 +3,9 @@
 
 const ROLES = ['Agent', 'Admin', 'Super admin'];
 const SESSION_DAYS = 30;
-const MAX_FAILED = 8;          // failed logins before a 15-minute lock
+const MAX_FAILED = 8;          // wrong passwords for one account from one network → that network is locked out of that account for 15 minutes
+const MAX_FAILED_NET = 30;     // wrong passwords from one network (any accounts) → that network is locked out for 15 minutes
+const MAX_FAILED_ACCOUNT = 100; // wrong passwords for one account from all networks together → the account itself is locked for 15 minutes
 const COLLS = new Set(['visits', 'clients', 'bookings', 'payments', 'plots', 'expenses', 'landowners', 'advances',
   'incentives', 'registry', 'dastavej', 'ledger', 'contractors', 'plotOwners', 'notes', 'meta']);
 
@@ -16,6 +18,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, data TEXT NOT NULL, user_id INTEGER, user_name TEXT, role TEXT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('Agent','Admin','Super admin')), pass_hash TEXT NOT NULL, salt TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, failed INTEGER NOT NULL DEFAULT 0, locked_until TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), last_login TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS login_fails (key TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, locked_until TEXT, updated TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS backups (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, note TEXT, n_records INTEGER, by_name TEXT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
   `CREATE TABLE IF NOT EXISTS backup_records (backup_id INTEGER NOT NULL, coll TEXT NOT NULL, id TEXT NOT NULL, sr INTEGER, data TEXT NOT NULL, PRIMARY KEY (backup_id, coll, id))`,
@@ -258,6 +261,19 @@ async function agentRefusal(ops, getRec) {
   const isHold = ops.some(o => o.op === 'step' && o.type === 'hold');
   const fresh = async coll => { const ids = new Set(); for (const o of ops) if (o.op === 'put' && o.coll === coll && typeof o.id === 'string' && !(await getRec(coll, o.id))) ids.add(o.id); return ids; };
   const newClients = await fresh('clients'), newBookings = await fresh('bookings');
+  // A hold for a client who already has a folder (same phone): the folder may only grow by the new hold —
+  // its booking id(s), plot(s) and source note(s) added at the end; every other part unchanged.
+  const grown = new Set();
+  if (isHold) for (const o of ops) {
+    if (o.op !== 'put' || o.coll !== 'clients' || newClients.has(o.id)) continue;
+    const cur = await getRec('clients', o.id), d = o.data || {}; if (!cur) continue;
+    const ext = (k, ok) => { const a = cur[k] || [], b = d[k] || []; return Array.isArray(b) && b.length >= a.length && JSON.stringify(b.slice(0, a.length)) === JSON.stringify(a) && b.slice(a.length).every(ok); };
+    const rest = x => JSON.stringify(Object.keys(x).filter(k => !['bookings', 'plots', 'links'].includes(k)).sort().map(k => [k, x[k]]));
+    if (d.id === o.id && rest(d) === rest(cur) && ext('bookings', id => newBookings.has(id)) && (d.bookings || []).length > (cur.bookings || []).length
+      && ext('plots', x => typeof x === 'string') && ext('links', x => x && x.source === 'Added in CRM')) grown.add(o.id);
+  }
+  const holdClients = new Set([...newClients, ...grown]);
+  const holdPlots = new Set(ops.filter(o => o.op === 'put' && o.coll === 'bookings' && newBookings.has(o.id) && o.data).map(o => String(o.data.plot)));
   for (const op of ops) {
     if (op.op === 'step') { if (!['visit', 'hold'].includes(op.type)) return AGENT_NO; continue; }
     if (op.op === 'del') return 'Only a Super admin can delete.';
@@ -265,9 +281,11 @@ async function agentRefusal(ops, getRec) {
     if (op.op !== 'put') return AGENT_NO;
     const cur = await getRec(op.coll, op.id), d = op.data || {};
     if (op.coll === 'clients' && !cur && isHold && (d.bookings || []).every(id => newBookings.has(id))) continue;
-    if (op.coll === 'bookings' && !cur && isHold && /hold/i.test(d.outcome || '') && newClients.has(d.cid)) continue;
+    if (op.coll === 'clients' && cur && grown.has(op.id)) continue;
+    if (op.coll === 'bookings' && !cur && isHold && /hold/i.test(d.outcome || '') && holdClients.has(d.cid)) continue;
     if (op.coll === 'payments' && !cur && isHold && /^hold amount/i.test(d.text || '') && !d.dpOf && !d.refundOf && !d.kind
-      && Array.isArray(d.clients) && d.clients.length > 0 && d.clients.every(id => newClients.has(id))) continue;
+      && Array.isArray(d.clients) && d.clients.length > 0 && d.clients.every(id => holdClients.has(id))
+      && Array.isArray(d.plots) && d.plots.length > 0 && d.plots.every(x => holdPlots.has(String(x)))) continue;
     if (op.coll === 'plots' && cur) {
       // only the status may change (id / sr are bookkeeping and may or may not be stored on the plot)
       const same = [...new Set([...Object.keys(cur), ...Object.keys(d)])].filter(k => !['status', 'id', 'sr'].includes(k)).every(k => JSON.stringify(cur[k] ?? null) === JSON.stringify(d[k] ?? null));
@@ -308,19 +326,34 @@ async function apiSetup(env, req) {
   return login(env, b.username, b.password);
 }
 
-async function login(env, username, password) {
+// Wrong-password locks are kept per network (IP address): someone guessing from elsewhere locks only themselves out,
+// not the real user (audit, Dec 2026). Counters older than 15 minutes start again from zero.
+const lockedNow = row => row && row.locked_until && row.locked_until > now();
+async function failRow(env, key) { return env.DB.prepare('SELECT * FROM login_fails WHERE key = ?').bind(key).first(); }
+async function addFail(env, key, max) {
+  const row = await failRow(env, key); const fresh = row && row.updated > new Date(Date.now() - 15 * 60e3).toISOString();
+  const n = (fresh ? row.n : 0) + 1; const lock = n >= max ? new Date(Date.now() + 15 * 60e3).toISOString() : null;
+  await env.DB.prepare('INSERT INTO login_fails (key, n, locked_until, updated) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET n = excluded.n, locked_until = excluded.locked_until, updated = excluded.updated')
+    .bind(key, lock ? 0 : n, lock, now()).run();
+}
+async function login(env, username, password, ip = 'local') {
+  const tooMany = () => fail(429, 'Too many wrong passwords. Try again in 15 minutes.');
+  if (lockedNow(await failRow(env, 'net:' + ip))) return tooMany();
   const u = await env.DB.prepare('SELECT * FROM users WHERE username = ?').bind(String(username || '')).first();
-  const bad = () => fail(401, 'Wrong username or password.');
+  const bad = async () => { await addFail(env, 'net:' + ip, MAX_FAILED_NET); return fail(401, 'Wrong username or password.'); };
   if (!u) { await hashPassword(String(password || 'x'), randomHex(16)); return bad(); }
   if (!u.active) return fail(403, 'This user has been switched off. Ask an admin.');
-  if (u.locked_until && u.locked_until > now()) return fail(429, 'Too many wrong passwords. Try again in 15 minutes.');
+  const key = 'user:' + u.id + '|' + ip;
+  if (lockedNow(await failRow(env, key)) || (u.locked_until && u.locked_until > now())) return tooMany();
   const h = await hashPassword(String(password || ''), u.salt);
   if (!safeEqual(h, u.pass_hash)) {
+    await addFail(env, key, MAX_FAILED);
     const failed = u.failed + 1;
-    const lock = failed >= MAX_FAILED ? new Date(Date.now() + 15 * 60e3).toISOString() : null;
+    const lock = failed >= MAX_FAILED_ACCOUNT ? new Date(Date.now() + 15 * 60e3).toISOString() : null;
     await env.DB.prepare('UPDATE users SET failed = ?, locked_until = ? WHERE id = ?').bind(lock ? 0 : failed, lock, u.id).run();
     return bad();
   }
+  await env.DB.prepare('DELETE FROM login_fails WHERE key = ? OR updated < ?').bind(key, new Date(Date.now() - 864e5).toISOString()).run();
   const token = randomHex(32);
   const exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
   await env.DB.batch([
@@ -331,9 +364,10 @@ async function login(env, username, password) {
   return json({user: publicUser({...u, last_login: now()})}, 200, {'set-cookie': sessionCookie(token, SESSION_DAYS * 86400)});
 }
 
+const clientIp = req => req.headers.get('cf-connecting-ip') || 'local';
 async function apiLogin(env, req) {
   const b = await req.json().catch(() => ({}));
-  return login(env, b.username, b.password);
+  return login(env, b.username, b.password, clientIp(req));
 }
 
 async function apiLogout(env, req) {

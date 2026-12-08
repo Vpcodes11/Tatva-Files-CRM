@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id     INTEGER NOT NULL,
   expires_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_fails (key TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, locked_until TEXT, updated TEXT NOT NULL);
 
 -- Small key/value settings. `version` goes up on every change so open screens know to refresh.
 CREATE TABLE IF NOT EXISTS meta (
