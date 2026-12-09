@@ -110,7 +110,7 @@ The live data lives only in Cloudflare D1; pushing code never touches it.
 - Every page must fit from a 280px phone to a 1920px desktop (`tests/e2e_layout.py`); phones show one card per row.
 - Use the CSS variables in `:root` for colours and shadows; don't add new hex colours.
 - Not doing (owner's decision): file uploads, discount approval, Meta / 99acres / newsletters.
-  Later, only when the owner asks: a Cheques module, more MOU fields.
+  Later, only when the owner asks: a Cheques module. (MOU sheets exist since Dec 2026 — see "MOU sheets" in CLAUDE.md; this chat owns that module.)
 
 ## 6. Current state (9 Dec 2026)
 

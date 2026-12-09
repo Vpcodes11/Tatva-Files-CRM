@@ -7,7 +7,7 @@ const MAX_FAILED = 8;          // wrong passwords for one account from one netwo
 const MAX_FAILED_NET = 30;     // wrong passwords from one network (any accounts) → that network is locked out for 15 minutes
 const MAX_FAILED_ACCOUNT = 100; // wrong passwords for one account from all networks together → the account itself is locked for 15 minutes
 const COLLS = new Set(['visits', 'clients', 'bookings', 'payments', 'plots', 'expenses', 'landowners', 'advances',
-  'incentives', 'registry', 'dastavej', 'ledger', 'contractors', 'plotOwners', 'notes', 'meta']);
+  'incentives', 'registry', 'dastavej', 'ledger', 'contractors', 'plotOwners', 'notes', 'meta', 'mou']);
 
 // ---------- database tables (created automatically the first time) ----------
 const SCHEMA = [
@@ -420,7 +420,7 @@ async function apiData(env, user) {
     env.DB.prepare("SELECT value FROM meta WHERE key = 'version'")
   ]);
   const D = {visits: [], clients: [], bookings: [], payments: [], expenses: [], landowners: [], advances: [], incentives: [],
-    contractors: [], notes: [], plots: {}, registry: {}, dastavej: {}, plotOwners: {}, summary: {}};
+    contractors: [], notes: [], mou: [], plots: {}, registry: {}, dastavej: {}, plotOwners: {}, summary: {}};
   const ledger = [];
   for (const r of recs.results) {
     const o = JSON.parse(r.data);

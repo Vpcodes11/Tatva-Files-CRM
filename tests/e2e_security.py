@@ -52,6 +52,8 @@ with sync_playwright() as p:
     ag, _ = ctx('secagent'); A = ag.get(U + '/api/data').json()
     ok(all(len(A['data'][k]) == 0 for k in ['expenses', 'landowners', 'advances', 'contractors']) and A['edits'] == [] and A['steps'] == [], 'Agent receives no expenses, register, partner, contractors, edit history or steps')
     ok(A['data']['incentives'] == [], 'Agent "Sec Agent" receives no other agent\'s incentive rows')
+    mo = {'id': 'MOUSEC', 'cid': 'x', 'bid': 'x', 'plot': '1', 'amount': 1, 'plan': []}
+    ok(ag.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'mou', 'id': 'MOUSEC', 'data': mo, 'newSr': True}]})).status == 403, 'an Agent cannot create or change an MOU sheet (403)')
     pay = next(x for x in D['payments'] if x['clients']); cl = next(c for c in D['clients'] if c['bookings'])
     tries = {
       'change a payment amount': [{'op': 'patch', 'coll': 'payments', 'id': pay['id'], 'field': 'amount', 'value': 1}],

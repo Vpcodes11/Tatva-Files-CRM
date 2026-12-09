@@ -104,6 +104,7 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .chip{transition:background var(--ease),border-color var(--ease)}.chip:not(.on):hover{border-color:var(--ink3)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.small{padding:4px 10px;font-size:12.5px}
+.dlg label.ck{display:flex;align-items:center;gap:8px;font-weight:500;font-size:13.5px}.dlg label.ck input{width:auto;min-height:0}
 /* client folder header: labelled facts in one row, and the plot switcher as one tab bar (owner, Dec 2026) */
 .cmeta{display:flex;flex-wrap:wrap;gap:10px 0;margin:6px 0 16px!important;color:var(--ink)}
 .cmeta .mi{display:flex;flex-direction:column;gap:2px;padding:0 20px;border-left:1px solid var(--line2);min-width:0}
@@ -440,7 +441,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 <div id="dlg"></div><div id="toastBox"></div><div id="popBox"></div>
 <script>
 function startApp(D, ME, LOG) {
-['notes', 'incentives', 'landowners', 'contractors'].forEach(k => { if (!Array.isArray(D[k])) D[k] = []; });
+['notes', 'incentives', 'landowners', 'contractors', 'mou'].forEach(k => { if (!Array.isArray(D[k])) D[k] = []; });
 { const bm = document.getElementById('bootMsg'); if (bm) bm.remove(); document.getElementById('app').hidden = false; }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -493,7 +494,7 @@ async function sendOps(ops) {
   return r;
 }
 // Records a step (hold, booking, ...) that changes several records at once: we change them here, then send every changed record.
-const TRACK = ['visits', 'clients', 'bookings', 'payments', 'expenses', 'notes', 'incentives', 'landowners'];
+const TRACK = ['visits', 'clients', 'bookings', 'payments', 'expenses', 'notes', 'incentives', 'landowners', 'mou'];
 function snap() {
   const s = {}; TRACK.forEach(k => { s[k] = {}; D[k].forEach(o => s[k][o.id] = JSON.stringify(o)); });
   s.plots = {}; Object.values(D.plots).forEach(p => s.plots[p.id] = JSON.stringify(p)); s.plotOwners = {...D.plotOwners}; return s;
@@ -549,7 +550,7 @@ function reindex() {
   indexColl('visits', D.visits); indexColl('bookings', D.bookings); indexColl('payments', D.payments); indexColl('clients', D.clients);
   indexColl('plots', Object.values(D.plots)); indexColl('expenses', D.expenses); indexColl('landowners', D.landowners);
   indexColl('advances', D.advances); indexColl('incentives', D.incentives); indexColl('registry', Object.values(D.registry));
-  indexColl('dastavej', Object.values(D.dastavej)); indexColl('ledger', D.contractors.flatMap(c => c.ledger)); indexColl('notes', D.notes); IDX.meta = D.settings ? {settings: D.settings} : {};
+  indexColl('dastavej', Object.values(D.dastavej)); indexColl('ledger', D.contractors.flatMap(c => c.ledger)); indexColl('notes', D.notes); indexColl('mou', D.mou); IDX.meta = D.settings ? {settings: D.settings} : {};
   if (derivedReady) rebuildDerived();
 }
 reindex();
@@ -731,7 +732,7 @@ const finalGroup = (c, b) => { const conv = c.bookings.map(id => bookingById[id]
     else if (lead && x.row === grp.get(lead.id).slice(-1)[0].row + 1 && !(D.dastavej[lead.plot] && D.dastavej[lead.plot].finalAmount === lead.finalAmount)) { grp.get(lead.id).push(x); grp.set(x.id, grp.get(lead.id)); }
     else lead = null; }
   return grp.get(b.id) || [b]; };
-const plotFinal = (c, pn) => { const b = finalBkOf(c, pn); const dast = () => plotOwner[pn] === c.id && D.dastavej[pn] && D.dastavej[pn].finalAmount || null;
+const plotFinalBase = (c, pn) => { const b = finalBkOf(c, pn); const dast = () => plotOwner[pn] === c.id && D.dastavej[pn] && D.dastavej[pn].finalAmount || null;
   if (!b) return dast();
   const g = isConvertedBooking(b) ? finalGroup(c, b) : [b];
   if (g.length < 2) return b.finalAmount > 0 ? b.finalAmount : dast();
@@ -740,6 +741,8 @@ const plotFinal = (c, pn) => { const b = finalBkOf(c, pn); const dast = () => pl
   const ar = g.map(x => (D.plots[x.plot] || {}).area || 0), tot = ar.reduce((a, x) => a + x, 0);
   const sh = g.map((x, i) => Math.round(tot ? F * ar[i] / tot : F / g.length)); sh[sh.length - 1] += F - sh.reduce((a, x) => a + x, 0);
   return sh[g.indexOf(b)]; };
+// MOU price increments are part of the plot's Final amount (owner, Dec 2026)
+const plotFinal = (c, pn) => { const f = plotFinalBase(c, pn), inc = mouIncFor(c, pn); return inc ? (f || 0) + inc : f; };
 const clientFinal = c => { const v = clientPlots(c).map(pn => plotFinal(c, pn)).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
 // A client's remarks: what they said when the plot was put on hold (the hold remark), plus every remark added later with
 // "+ Add remark" (payment calls, meetings, other calls). The Clients list shows the newest one.
@@ -824,7 +827,7 @@ function payShare(p, pn, mine, spreadUnassigned) {
 function typedDpExtra(c, b) {
   if (!b || !b.dpAmount || (isLapsedBooking(b) && !b.lapsedOn)) return 0; // old lapsed holds: not counted; lapsed with the Lapse form: counted (its refund is a payment)
   const mine = new Set(clientPlots(c)); if (b.plot) mine.add(b.plot);
-  const other = clientPayments(c.id).filter(p => received(p) && !p.dpOf && !isRefundPay(p) && !/^(hold|booking) amount/i.test(p.text || ''));
+  const other = clientPayments(c.id).filter(p => received(p) && !p.dpOf && !p.mouOf && !isRefundPay(p) && !/^(hold|booking) amount/i.test(p.text || '')); // MOU instalments are never part of the DP
   // plots bought together (old sheet: one row with the combined price + DP, the next row(s) empty, finalGroup): the DP typed
   // on the first row is for the whole group, so the bank lines of every plot of the group count against it (QA BUG-011:
   // Mahendra Chhansiya 270 + 271 — ₹22,00,000 DP for both plots was compared with plot 270's half and counted twice)
@@ -894,7 +897,7 @@ function lockReason(coll, o, f) {
 // Agents (owner's rule, Nov 2026): they can add and edit site visits and take a hold from a visit. Client folders,
 // plots and their own incentives are view-only for them; the office modules are hidden (and not sent by the server).
 const isAgent = () => ME.role === 'Agent';
-const AGENT_PAGES = ['visits', 'visit', 'clients', 'client', 'plots', 'plot', 'incentives'];
+const AGENT_PAGES = ['visits', 'visit', 'clients', 'client', 'plots', 'plot', 'incentives', 'mou'];
 function ed(coll, o, f, kind = 'text', opt = '', shown) {
   if (!o) return '<span class="muted">—</span>';
   const v = getF(coll, o, f);
@@ -1223,7 +1226,7 @@ const kv = pairs => `<div class="grid2">${pairs.map(([k, v]) => `<div class="kv"
 // phones / tablets: the menu is a sideways strip; keep the open page's tab in view
 function renderNav(cur) { renderNavItems(cur); const n = $('#nav'), on = n.querySelector('a.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - n.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
 function renderNavItems(cur) {
-  const NAV = [['visits', 'Site visits', 'pin', D.visits.filter(v => vStatus(v)[0] !== 'Lapsed').length], ['clients', 'Clients', 'users', D.clients.filter(c => clientStatus(c)[0] !== 'Lapsed').length], ['plots', 'Plots', 'grid', Object.keys(D.plots).length],
+  const NAV = [['visits', 'Site visits', 'pin', D.visits.filter(v => vStatus(v)[0] !== 'Lapsed').length], ['clients', 'Clients', 'users', D.clients.filter(c => clientStatus(c)[0] !== 'Lapsed').length], ['mous', 'MOU', 'calendar', D.mou.filter(m => mouCalc(m).overdue.n).length || null], ['plots', 'Plots', 'grid', Object.keys(D.plots).length],
     ['landowners', 'Sold plots', 'land', new Set([...Object.values(D.plots).filter(p => plotClass(p)[1] === 'Sold').map(p => p.no), ...Object.keys(landByPlot())]).size], ['partner', 'Land partner', 'hand'], ['contractors', 'Contractors', 'tool', D.contractors.length],
     ['expenses', 'Site expenses', 'coins', D.expenses.length], ['incentives', 'Incentives', 'award', D.incentives.length]];
   if (isAgent()) { $('#nav').innerHTML = '<div class="navlabel">Files</div>' + NAV.filter(([k]) => AGENT_PAGES.includes(k)).map(([k, l, i, c]) => `<a class="${cur === k ? 'on' : ''}" data-go="#/${k}">${ico(i)}${esc(k === 'incentives' ? 'My incentives' : l)}${c != null ? `<span class="ct">${c}</span>` : ''}</a>`).join(''); return; }
@@ -1396,6 +1399,7 @@ function toggleRefund(bid) {
 function toggleMou(bid) {
   const b = bookingById[bid]; if (!b || saving) return;
   const v = b.mouOpted === 'Opted' ? 'Not opted' : 'Opted';
+  if (v === 'Not opted' && mouOfBooking(b.id)) { toast('This plot has an MOU sheet, so the MOU stays on.'); return; }
   saving = true;
   // keep the folder's Document status in step (QA BUG-004): switching a filled-in MOU off / on moves "MOU done" ↔ "MOU not done"
   const c = D.clients.find(x => x.bookings.includes(b.id)); const after = {...b, mouOpted: v};
@@ -1632,12 +1636,17 @@ V.client = id => {
     const mOn = !!b && b.mouOpted === 'Opted';
     const cell = (k, v, off) => `<div class="kv${off ? ' off' : ''}"${off ? ' title="Set MOU to Opted to fill this in"' : ''}><small>${esc(k)}</small><div>${v}</div></div>`;
     const sep = '<div class="mou-sep" style="grid-column:1/-1"></div>';
+    const ms = b ? mouOfBooking(b.id) : null, mk = ms ? mouCalc(ms) : null;
     const mou = b || d ? `<div class="psub">MOU and dastavej</div><div class="grid2 g3 moub">${b ? [
         cell('MOU', `<button type="button" class="tgl${mOn ? ' on' : ''}" data-mouopt="${esc(b.id)}" title="${mOn ? 'MOU opted · click to turn off' : 'Click to turn MOU on'}"><i></i>${mOn ? 'Opted' : 'Not opted'}</button>` + (mOn ? '' : '<div class="muted" style="font-size:11.5px;margin-top:3px">Turn on to fill in the MOU details</div>')),
         cell('Payment plan', ed('bookings', b, 'mouPlan', 'select', 'mouPlan'), !mOn), '<div></div>',
         sep,
-        cell('MOU number', ed('bookings', b, 'mouNo'), !mOn), cell('MOU date', ed('bookings', b, 'mouDate', 'date'), !mOn), cell('MOU received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn),
-        cell('MOU remaining amount', ed('bookings', b, 'mouRemaining', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn), cell('MOU EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn)].join('') : ''}
+        cell('MOU number', ed('bookings', b, 'mouNo'), !mOn), cell('MOU date', ed('bookings', b, 'mouDate', 'date'), !mOn),
+        ...(ms ? [cell('MOU received till now', `<b style="color:var(--sold)">${inr(mk.got)}</b>`), cell('MOU remaining amount', `<b${mk.remaining > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, mk.remaining))}</b>`),
+          cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`), cell('MOU EMI', inr(ms.monthly)),
+          `<div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px">${mk.next ? `<span>Next due <b>${inr(mk.next.amount)}</b> on <b>${fd(mk.next.due)}</b></span>` : '<span class="badge b-sold">MOU fully paid</span>'}${mk.overdue.n ? `<span style="color:var(--lapsed)"><b>Overdue ${inr(mk.overdue.amount)}</b> · ${mk.overdue.n} month${mk.overdue.n > 1 ? 's' : ''}</span>` : ''}${mk.incTotal ? `<span class="muted">Includes increments ${inr(mk.incTotal)}</span>` : ''}<button class="btn small" type="button" data-go="#/mou/${esc(ms.id)}" style="margin-left:auto">Open MOU sheet</button></div>`]
+        : [cell('MOU received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn), cell('MOU remaining amount', ed('bookings', b, 'mouRemaining', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn), cell('MOU EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn),
+          ...(mOn && isConvertedBooking(b) ? [`<div style="grid-column:1/-1"><button class="btn small primary" type="button" data-moucreate="${esc(b.id)}">+ Create MOU sheet</button> <span class="muted" style="font-size:12px">month-by-month instalments, like the MOU Excel</span></div>`] : [])])].join('') : ''}
       ${sep}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
     return `<div class="card"><h2>Plot ${esc(p)} ${b ? ed('bookings', b, 'outcome', 'select', 'outcome', `<span class="badge ${isConvertedBooking(b) ? 'b-sold' : hold ? 'b-hold' : 'b-lapsed'}">${val(outcomeLabel(b))}</span>`) : ''}<span class="src">${pl && pl.area ? pl.area + ' sq yd' : ''}${b ? ' · booking Sr. ' + b.sr : ''}</span></h2>
     ${hold ? `<div class="acts"><span>This plot is on hold since ${fd(b.holdDate)}.${dpEntries(b).length ? ' DP paid: ' + inr(dpTotal(b)) + '.' : ''}</span><button class="btn primary small" data-flow="book" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Booked</button>${canLapse(c, b) ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapsed</button>` : ''}</div>` : ''}
@@ -1703,6 +1712,239 @@ V.client = id => {
     const main = `${shownPlots.map(plotCard).join('')}<div class="row" style="justify-content:space-between;align-items:center;margin:14px 0 8px"><h2 style="font-size:15px;margin:0">Payments${sel !== 'all' ? ' for plot ' + esc(sel) : ''}</h2><button class="btn primary small" data-flow="pay" data-cid="${esc(id)}">+ Add payment</button></div>${payT}<div style="margin-top:18px">${remarksBlock}</div>${src}`; // Remarks at the bottom (owner, Dec 2026): the latest remark is what counts, and it shows on the Site visits / Clients lists
     return `<div>${main}</div>`; })()}`;
 };
+
+// ---------- MOU sheets (owner, Dec 2026) ----------
+// A booked plot on the MOU plan gets one MOU sheet (collection `mou`), like the office's old Excel: one row per month
+// (Months · Outstanding · Amount to be paid as per payment plan · Due date · Received date · Received amount ·
+// Verified by · A/c credited …). The admin creates the plan once (MOU amount, monthly instalment, first due date,
+// number of months) and the CRM writes the schedule; each row can still be changed by hand. Money received for a
+// month is saved as a normal payment (`mouOf` = sheet id, `mouMonth` = row), so it counts in Paid till now and shows in
+// the folder's Payments. Price increments (`incs`: date, amount, reason) are decided by a person; they raise the
+// Outstanding from their date on and are added to the plot's Final amount. MOU total / Received / Remaining / Next due
+// / Overdue are always worked out, never typed. Each sheet keeps its own choice of columns (`cols`) and its own extra
+// columns (`custom`, values in `cv`).
+const MOU_COLS = [['month', 'Months'], ['outstanding', 'Outstanding'], ['planAmt', 'Amount to be paid as per payment plan'], ['due', 'Due date'],
+  ['recDate', 'Received date'], ['recAmt', 'Received amount'], ['mode', 'Mode'], ['verifiedBy', 'Verified by'], ['acCredited', 'A/c credited'], ['note', 'Note'], ['status', 'Status']];
+const MOU_DEFAULT_COLS = ['month', 'outstanding', 'planAmt', 'due', 'recDate', 'recAmt', 'verifiedBy', 'acCredited', 'status'];
+const AC_NAMES = ['TRPL', 'Anjanee Infraspace Limited'];
+const mouOfBooking = bid => D.mou.find(m => m.bid === bid) || null;
+const mouPays = m => D.payments.filter(p => p.mouOf === m.id);
+const todayISO = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+const addMonths = (iso, k) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + k, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; };
+// the schedule: `months` rows of `monthly`, the last one adjusted so the rows add up to the MOU amount exactly
+function mouSchedule(amount, monthly, firstDue, months) {
+  const rows = []; for (let i = 0; i < months; i++) rows.push({due: addMonths(firstDue, i), amount: monthly});
+  if (rows.length) rows[rows.length - 1].amount = Math.max(0, Math.round(amount - monthly * (months - 1)));
+  return rows;
+}
+function mouCalc(m) {
+  const today = todayISO(), pays = mouPays(m).filter(received);
+  const incs = m.incs || [], incTotal = incs.reduce((a, x) => a + (+x.amount || 0), 0);
+  const total = (+m.amount || 0) + incTotal;
+  let planned = 0;
+  const rows = (m.plan || []).map((r, i) => {
+    const n = i + 1, ps = pays.filter(p => p.mouMonth === n), got = ps.reduce((a, p) => a + (+p.amount || 0), 0);
+    const owed = (+m.amount || 0) + incs.filter(x => !r.due || !x.date || x.date <= r.due).reduce((a, x) => a + (+x.amount || 0), 0) - planned;
+    planned += +r.amount || 0;
+    const last = ps.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop() || null;
+    const status = got >= (+r.amount || 0) && got > 0 ? 'Paid' : got > 0 ? 'Part paid' : r.due && r.due < today ? 'Overdue' : 'Due';
+    return {n, due: r.due, amount: +r.amount || 0, outstanding: Math.max(0, Math.round(owed)), got, pays: ps, last, status, late: r.due && r.due < today && got < (+r.amount || 0)};
+  });
+  const got = pays.reduce((a, p) => a + (+p.amount || 0), 0);
+  const open = rows.filter(r => r.got < r.amount);
+  const next = open[0] || null;
+  const overdue = rows.filter(r => r.late);
+  return {total, incTotal, got, remaining: Math.round(total - got), rows, planned, paidMonths: rows.filter(r => r.status === 'Paid').length, months: rows.length,
+    next: next ? {n: next.n, due: next.due, amount: next.amount - next.got} : null, overdue: {n: overdue.length, amount: overdue.reduce((a, r) => a + r.amount - r.got, 0)}};
+}
+// increments of the MOU sheets of a client's plot (added to the plot's Final amount)
+function mouIncFor(c, pn) { return (D.mou || []).filter(m => m.cid === c.id && m.plot === pn).reduce((a, m) => a + (m.incs || []).reduce((s, x) => s + (+x.amount || 0), 0), 0); }
+const mouStatusBadge = s => `<span class="badge ${s === 'Paid' ? 'b-sold' : s === 'Overdue' ? 'b-lapsed' : s === 'Part paid' ? 'b-hold' : 'b-none'}">${s}</span>`;
+const verifierNames = () => [...new Set([ME.name, ...(USERS || []).map(u => u.name), ...allAgents()].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const mouClient = m => clientById[m.cid] || null;
+
+// the sheet page: #/mou/<id>
+V.mou = id => {
+  const m = IDX.mou && IDX.mou[id]; if (!m) return '<h1>MOU sheet not found</h1>';
+  const c = mouClient(m), k = mouCalc(m), cols = m.cols && m.cols.length ? m.cols : MOU_DEFAULT_COLS;
+  const custom = m.custom || [];
+  const colDefs = [];
+  const add = (key, def) => { if (cols.includes(key)) colDefs.push(def); };
+  add('month', {k: 'month', label: 'Months', type: 'num', get: r => r.n});
+  add('outstanding', {k: 'outstanding', label: 'Outstanding', type: 'money', get: r => r.outstanding});
+  add('planAmt', {k: 'planAmt', label: 'Amount to be paid as per payment plan', type: 'money', get: r => r.amount});
+  add('due', {k: 'due', label: 'Due date', type: 'date', get: r => r.due});
+  add('recDate', {k: 'recDate', label: 'Received date', type: 'date', get: r => r.last ? r.last.date : null});
+  add('recAmt', {k: 'recAmt', label: 'Received amount', type: 'money', get: r => r.got || null});
+  add('mode', {k: 'mode', label: 'Mode', get: r => r.last ? r.last.mode : null});
+  add('verifiedBy', {k: 'verifiedBy', label: 'Verified by', get: r => r.last ? r.last.verifiedBy || null : null});
+  add('acCredited', {k: 'acCredited', label: 'A/c credited', get: r => r.last ? r.last.acCredited || null : null});
+  add('note', {k: 'note', label: 'Note', nofilter: true, get: r => r.last ? r.last.note || null : null});
+  custom.filter(x => cols.includes('c_' + x.id)).forEach(x => colDefs.push({k: 'c_' + x.id, label: x.label, get: r => ((m.cv || {})[r.n] || {})[x.id] || null}));
+  add('status', {k: 'status', label: 'Status', get: r => r.status, cell: r => mouStatusBadge(r.status)});
+  colDefs.push({k: 'act', label: '', nofilter: true, get: () => null, cell: r => `<button class="btn small" type="button" data-mourow="${esc(m.id)}|${r.n}">${r.got ? 'Edit' : 'Enter payment'}</button>`});
+  const t = tbl('mou-' + m.id, colDefs, k.rows, {noun: 'months', title: 'MOU ' + (c ? c.name : '') + ' plot ' + m.plot, totals: cols.includes('recAmt') ? ['recAmt'] : []});
+  const incT = (m.incs || []).length ? tbl('mouinc-' + m.id, [
+    {k: 'date', label: 'Date', type: 'date', get: x => x.date}, {k: 'amount', label: 'Increment', type: 'money', get: x => +x.amount || 0},
+    {k: 'reason', label: 'Reason', nofilter: true, get: x => x.reason || null}, {k: 'by', label: 'Added by', get: x => x.by || null}],
+    m.incs.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), {noun: 'increments', totals: ['amount']}).html : '<p class="muted" style="margin:0">No increments.</p>';
+  const mismatch = Math.round(k.planned) !== Math.round(k.total);
+  const stat = (l, v, extra = '') => `<div class="stat"><small>${l}</small><div${extra}>${v}</div></div>`;
+  return crumbs([['Files'], ['Clients', '#/clients'], [c ? c.name : 'Client', c ? '#/client/' + c.id : null], ['MOU sheet']]) +
+    `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>MOU sheet · Plot ${esc(m.plot)}</h1>
+    <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b>${inr(m.amount)}</b></div><div class="mi"><small>Monthly instalment</small><b>${inr(m.monthly)}</b></div><div class="mi"><small>Months</small><b>${k.months}</b></div><div class="mi"><small>First due</small><b>${fd((m.plan[0] || {}).due)}</b></div></div></div>
+    <div class="row" style="gap:8px"><button class="btn" type="button" data-moucols="${esc(m.id)}">Columns</button><button class="btn" type="button" data-mouinc="${esc(m.id)}">+ Increment</button><button class="btn" type="button" data-mouaddm="${esc(m.id)}">+ Add month</button><button class="btn" type="button" data-mouplan="${esc(m.id)}">Edit plan</button>${k.next ? `<button class="btn primary" type="button" data-mourow="${esc(m.id)}|${k.next.n}">+ Enter payment</button>` : ''}</div></div>
+    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increments', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
+    ${mismatch ? `<div class="note">The months add up to ${inr(k.planned)}, but the MOU total is ${inr(k.total)}${k.incTotal ? ' (with increments)' : ''}. Add a month or change a month's amount so they match.</div>` : ''}
+    ${t.html}
+    <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">Price increments</h2><button class="btn small" type="button" data-mouinc="${esc(m.id)}">+ Increment</button></div>${incT}`;
+};
+
+// MOU dues: every sheet, who is overdue or due soon — #/mous
+V.mous = () => {
+  const in7 = (() => { const t = new Date(); t.setDate(t.getDate() + 7); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
+  const all = D.mou.map(m => ({m, c: mouClient(m), k: mouCalc(m)}));
+  const f = mouView.f, list = all.filter(x => f === 'overdue' ? x.k.overdue.n : f === 'week' ? x.k.next && x.k.next.due && x.k.next.due <= in7 : true)
+    .sort((a, b) => (b.k.overdue.n - a.k.overdue.n) || String((a.k.next || {}).due || '9').localeCompare(String((b.k.next || {}).due || '9')));
+  const t = tbl('mous', [
+    {k: 'client', label: 'Client', get: x => x.c ? x.c.name : null, cell: x => `<b>${esc(x.c ? x.c.name : '—')}</b>`},
+    {k: 'plot', label: 'Plot', get: x => x.m.plot},
+    {k: 'total', label: 'MOU total', type: 'money', get: x => x.k.total},
+    {k: 'got', label: 'Received', type: 'money', get: x => x.k.got},
+    {k: 'rem', label: 'Remaining', type: 'money', get: x => Math.max(0, x.k.remaining)},
+    {k: 'paid', label: 'Months paid', get: x => `${x.k.paidMonths} of ${x.k.months}`},
+    {k: 'next', label: 'Next due', type: 'date', get: x => x.k.next ? x.k.next.due : null},
+    {k: 'nextAmt', label: 'Next amount', type: 'money', get: x => x.k.next ? x.k.next.amount : null},
+    {k: 'od', label: 'Overdue', type: 'money', get: x => x.k.overdue.amount || null, cell: x => x.k.overdue.n ? `<b style="color:var(--lapsed)">${inr(x.k.overdue.amount)}</b> <span class="muted">${x.k.overdue.n} month${x.k.overdue.n > 1 ? 's' : ''}</span>` : '<span class="muted">—</span>'}
+  ], list, {rowGo: x => '#/mou/' + x.m.id, noun: 'MOU sheets', title: 'MOU dues', totals: ['total', 'got', 'rem', 'od']});
+  const chip = (k, l, n) => `<span class="chip${f === k ? ' on' : ''}" data-mouf="${k}">${l}${n != null ? ` <b>${n}</b>` : ''}</span>`;
+  return crumbs([['Files'], ['MOU']]) + `<h1>MOU</h1><p class="sub">Every MOU sheet: who has paid, who is due this week, who is overdue. Open a row for the full month-by-month sheet. Create a sheet from the client folder (MOU switch on → "+ Create MOU sheet").</p>
+    <div class="row" style="gap:6px;margin:0 0 12px">${chip('all', 'All', all.length)}${chip('overdue', 'Overdue', all.filter(x => x.k.overdue.n).length)}${chip('week', 'Due in 7 days', all.filter(x => x.k.next && x.k.next.due && x.k.next.due <= in7).length)}</div>${t.html}`;
+};
+const mouView = {f: 'all'};
+
+// create the plan (from the client folder's MOU block)
+function mouCreateDlg(bid) {
+  const b = bookingById[bid]; if (!b) return; const c = D.clients.find(x => x.bookings.includes(bid)); if (!c) return;
+  const fin = plotFinal(c, b.plot), paid = clientPaid(c, b.plot);
+  const left = fin != null ? Math.max(0, Math.round(fin - paid)) : '';
+  const firstDue = addMonths(todayISO().slice(0, 8) + '10', 1); // the 10th of next month, like the old sheet
+  openDlg('Create MOU sheet', esc(c.name) + ' · plot ' + esc(b.plot), `
+    <p class="muted" style="margin:0">The CRM writes one row per month, like your MOU Excel. You can change any month afterwards.</p>
+    <div class="g2"><label>MOU amount *<input id="mc_amt" ${AMT_ATTR} value="${left}"><small class="muted">Final amount ${inr(fin)} − paid ${inr(paid)} = ${inr(left || 0)}</small></label>
+    <label>Number of months *<input id="mc_n" inputmode="numeric" value="36"></label></div>
+    <div class="g2"><label>Monthly instalment *<input id="mc_m" ${AMT_ATTR}></label><label>First due date *<input id="mc_due" type="date" value="${firstDue}"></label></div>
+    <div id="mc_sum" class="note" style="margin:0"></div>`, 'Create sheet', () => {
+      const amt = +$('#mc_amt').value, n = parseInt($('#mc_n').value, 10), mo = +$('#mc_m').value, due = $('#mc_due').value; const err = x => { $('#dlg_err').textContent = x; return false; };
+      if (!(amt > 0)) return err('Enter the MOU amount.'); if (!(n > 0 && n <= 240)) return err('Enter the number of months (1 to 240).');
+      if (!(mo > 0)) return err('Enter the monthly instalment.'); if (!due) return err('Enter the first due date (dd/mm/yy).');
+      if (mo * (n - 1) >= amt) return err(`${n} months of ${inr(mo)} is more than the MOU amount. Lower the instalment or the months.`);
+      const m = {id: 'MOU' + stamp(), sr: maxSr(D.mou) + 1, added: true, cid: c.id, bid: b.id, plot: b.plot, amount: amt, monthly: mo, firstDue: due, months: n,
+        plan: mouSchedule(amt, mo, due, n), incs: [], cols: MOU_DEFAULT_COLS.slice(), custom: [], cv: {}, createdBy: ME.name, createdAt: new Date().toISOString()};
+      const s = snap(); D.mou.push(m);
+      if (b.mouOpted !== 'Opted') b.mouOpted = 'Opted';
+      closeDlg(); commit(s, [{type: 'add', what: 'MOU sheet created', label: `plot ${b.plot} · ${inr(amt)} in ${n} months`, cid: c.id}], 'MOU sheet created', '#/mou/' + m.id);
+    });
+  const sum = () => { const amt = +$('#mc_amt').value, n = parseInt($('#mc_n').value, 10), mo = +$('#mc_m').value, due = $('#mc_due').value;
+    $('#mc_sum').innerHTML = amt > 0 && n > 0 && mo > 0 && due ? `${n} months: ${n - 1} × ${inr(mo)} + last month ${inr(Math.max(0, amt - mo * (n - 1)))} · from ${dmy(due)} to ${dmy(addMonths(due, n - 1))}` : 'Fill in the four boxes to see the schedule.'; };
+  const auto = () => { const amt = +$('#mc_amt').value, n = parseInt($('#mc_n').value, 10); if (amt > 0 && n > 0 && !$('#mc_m').dataset.typed) $('#mc_m').value = Math.ceil(amt / n); sum(); };
+  $('#mc_m').addEventListener('input', () => { $('#mc_m').dataset.typed = '1'; sum(); });
+  ['#mc_amt', '#mc_n'].forEach(i => $(i).addEventListener('input', auto)); $('#mc_due').addEventListener('change', sum); $('#mc_due').addEventListener('input', sum); auto();
+}
+// one month: plan (due date, amount) + the payment received for it
+function mouRowDlg(mid, n) {
+  // the Verified by list needs every user's name: fetch them first (once), then open
+  if (!USERS && ME.role !== 'Agent') { api('/api/users').then(r => { USERS = r.users; mouRowDlg(mid, n); }).catch(e => toast(e.message)); return; }
+  const m = IDX.mou[mid]; if (!m) return; const r = m.plan[n - 1]; if (!r) return; const c = mouClient(m);
+  const pay = mouPays(m).filter(p => p.mouMonth === n).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop() || null;
+  const ac = pay && pay.acCredited, acOther = ac && !AC_NAMES.includes(ac);
+  const ver = verifierNames(); const cv = (m.cv || {})[n] || {};
+  const customs = (m.custom || []).filter(x => (m.cols || MOU_DEFAULT_COLS).includes('c_' + x.id));
+  openDlg('Month ' + n + ' · MOU plot ' + esc(m.plot), c ? esc(c.name) : '', `
+    <div class="g2"><label>Due date<input id="mr_due" type="date" value="${esc(r.due || '')}"></label><label>Amount to be paid as per plan<input id="mr_plan" ${AMT_ATTR} value="${r.amount ?? ''}"></label></div>
+    <div class="psub" style="margin:6px 0 0">Payment received${pay ? '' : ' (leave empty if not paid yet)'}</div>
+    <div class="g2"><label class="hero">Received amount<input id="mr_amt" ${AMT_ATTR} value="${pay ? pay.amount ?? '' : ''}"></label><label>Received date<input id="mr_date" type="date" value="${esc(pay ? pay.date || '' : todayISO())}"></label></div>
+    <div class="g2"><label>Verified by<select id="mr_ver"><option value="">—</option>${ver.map(x => `<option${pay && pay.verifiedBy === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <label>A/c credited<select id="mr_ac"><option value="">—</option>${AC_NAMES.map(x => `<option${ac === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other"${acOther ? ' selected' : ''}>Other</option></select><input id="mr_acx" placeholder="Account name" style="margin-top:6px${acOther ? '' : ';display:none'}" value="${acOther ? esc(ac) : ''}"></label></div>
+    <div class="g2"><label>Mode${modeSel('mr_mode', pay ? normMode(pay.mode) || pay.mode : 'UPI / Online')}</label></div>
+    <label>Note<input id="mr_note" value="${esc(pay ? pay.note || '' : '')}"></label>
+    ${customs.map(x => `<label>${esc(x.label)}<input data-mcv="${esc(x.id)}" value="${esc(cv[x.id] || '')}"></label>`).join('')}`, 'Save month', () => {
+      const err = x => { $('#dlg_err').textContent = x; return false; };
+      if (!datesOk()) return err('A date box holds a date that does not exist.');
+      const due = $('#mr_due').value, plan = $('#mr_plan').value === '' ? null : +$('#mr_plan').value, amt = $('#mr_amt').value === '' ? null : +$('#mr_amt').value, date = $('#mr_date').value;
+      if (!due) return err('Enter the due date.'); if (!(plan > 0)) return err('Enter the amount to be paid for this month.');
+      if (pay && !(amt > 0)) return err('This month already has a payment: enter its amount (a Super admin can delete the payment in the client folder).');
+      if (amt != null && !(amt > 0)) return err('The received amount must be more than 0.'); if (amt > 0 && !date) return err('Enter the received date.');
+      const acv = $('#mr_ac').value === '__other' ? $('#mr_acx').value.trim() : $('#mr_ac').value;
+      const s = snap();
+      m.plan[n - 1] = {...r, due, amount: plan};
+      const vals = {}; document.querySelectorAll('[data-mcv]').forEach(i => { if (i.value.trim()) vals[i.dataset.mcv] = i.value.trim(); });
+      m.cv = {...(m.cv || {})}; if (Object.keys(vals).length) m.cv[n] = vals; else delete m.cv[n];
+      if (amt > 0) {
+        const det = modeVals('mr_mode'); det.mode = $('#mr_mode').value; const base = pay || {id: 'P' + stamp(), sr: maxSr(D.payments) + 1, row: 0, added: true, month: null, status: 'Received', clients: [m.cid], plots: [m.plot], mouOf: m.id, mouMonth: n};
+        Object.assign(base, {date, amount: amt, mode: det.mode, text: `MOU instalment ${n} · plot ${m.plot}`, note: $('#mr_note').value.trim() || null, verifiedBy: $('#mr_ver').value || null, acCredited: acv || null});
+        DETAIL_FIELDS.forEach(f => { base[f] = det[f] || null; });
+        if (!pay) D.payments.push(base);
+      }
+      closeDlg(); commit(s, [{type: 'add', what: pay || amt > 0 ? 'MOU payment' : 'MOU month changed', label: `month ${n} · plot ${m.plot}${amt > 0 ? ' · ' + inr(amt) : ''}`, cid: m.cid}], 'Month ' + n + ' saved');
+    });
+  $('#mr_ac').addEventListener('change', () => { $('#mr_acx').style.display = $('#mr_ac').value === '__other' ? '' : 'none'; });
+  setTimeout(() => { if (pay) DETAIL_FIELDS.forEach(f => { const i = document.getElementById('mr_mode_' + f); if (i && pay[f]) { i.value = pay[f]; i.dispatchEvent(new Event('change', {bubbles: true})); } }); }, 0);
+}
+function mouIncDlg(mid) {
+  const m = IDX.mou[mid]; if (!m) return; const c = mouClient(m);
+  openDlg('Price increment', (c ? esc(c.name) + ' · ' : '') + 'MOU plot ' + esc(m.plot), `
+    <p class="muted" style="margin:0">An extra amount added to this client's MOU (decided by the office, e.g. for more time). It raises the Outstanding from its date on and is added to the plot's Final amount. Add months or change month amounts on the sheet if the instalments change too.</p>
+    <div class="g2"><label class="hero">Increment amount *<input id="mi_amt" ${AMT_ATTR}></label><label>Date *<input id="mi_date" type="date" value="${todayISO()}"></label></div>
+    <label>Reason *<input id="mi_why" placeholder="e.g. 3-month extension"></label>`, 'Add increment', () => {
+      const err = x => { $('#dlg_err').textContent = x; return false; };
+      if (!datesOk()) return err('The date does not exist.');
+      const amt = +$('#mi_amt').value, date = $('#mi_date').value, why = $('#mi_why').value.trim();
+      if (!(amt > 0)) return err('Enter the increment amount.'); if (!date) return err('Enter the date.'); if (!why) return err('Write the reason.');
+      const s = snap(); m.incs = [...(m.incs || []), {id: 'I' + stamp(), date, amount: amt, reason: why, by: ME.name, at: new Date().toISOString()}];
+      closeDlg(); commit(s, [{type: 'add', what: 'MOU increment', label: `plot ${m.plot} · ${inr(amt)} · ${why}`, cid: m.cid}], 'Increment added');
+    });
+}
+function mouAddMonth(mid) {
+  const m = IDX.mou[mid]; if (!m) return; const k = mouCalc(m); const lastDue = (m.plan[m.plan.length - 1] || {}).due || todayISO();
+  const s = snap(); m.plan = [...m.plan, {due: addMonths(lastDue, 1), amount: Math.max(0, Math.round(k.total - k.planned)) || m.monthly}]; m.months = m.plan.length;
+  commit(s, [{type: 'add', what: 'MOU month added', label: `month ${m.plan.length} · plot ${m.plot}`, cid: m.cid}], 'Month ' + m.plan.length + ' added');
+}
+function mouPlanDlg(mid) {
+  const m = IDX.mou[mid]; if (!m) return; const paidN = new Set(mouPays(m).map(p => p.mouMonth));
+  openDlg('Edit plan', 'MOU plot ' + esc(m.plot), `
+    <p class="muted" style="margin:0">Changing these writes the schedule again for every month that has no payment yet. Months that already have a payment keep their date and amount.</p>
+    <div class="g2"><label>MOU amount *<input id="mp_amt" ${AMT_ATTR} value="${m.amount}"></label><label>Number of months *<input id="mp_n" inputmode="numeric" value="${m.plan.length}"></label></div>
+    <div class="g2"><label>Monthly instalment *<input id="mp_m" ${AMT_ATTR} value="${m.monthly}"></label><label>First due date *<input id="mp_due" type="date" value="${esc((m.plan[0] || {}).due || m.firstDue || '')}"></label></div>`, 'Save plan', () => {
+      const err = x => { $('#dlg_err').textContent = x; return false; };
+      const amt = +$('#mp_amt').value, n = parseInt($('#mp_n').value, 10), mo = +$('#mp_m').value, due = $('#mp_due').value;
+      if (!(amt > 0) || !(n > 0 && n <= 240) || !(mo > 0) || !due) return err('Fill in all four boxes (months 1 to 240).');
+      if (n < Math.max(0, ...paidN)) return err(`Month ${Math.max(...paidN)} already has a payment: keep at least ${Math.max(...paidN)} months.`);
+      const fresh = mouSchedule(amt, mo, due, n);
+      const s = snap(); m.amount = amt; m.monthly = mo; m.firstDue = due; m.months = n;
+      m.plan = fresh.map((r, i) => paidN.has(i + 1) && m.plan[i] ? m.plan[i] : r);
+      closeDlg(); commit(s, [{type: 'add', what: 'MOU plan changed', label: `plot ${m.plot} · ${inr(amt)} in ${n} months`, cid: m.cid}], 'Plan saved');
+    });
+}
+function mouColsDlg(mid) {
+  const m = IDX.mou[mid]; if (!m) return; const cols = m.cols && m.cols.length ? m.cols : MOU_DEFAULT_COLS; let custom = (m.custom || []).slice();
+  const draw = () => `${MOU_COLS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-mc="${k}"${cols.includes(k) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
+    ${custom.map(x => `<label class="ck"><input type="checkbox" data-mc="c_${esc(x.id)}"${cols.includes('c_' + x.id) ? ' checked' : ''}> ${esc(x.label)} <span class="muted">(own column)</span> <button type="button" class="btn small" data-mcrm="${esc(x.id)}">Remove</button></label>`).join('')}`;
+  openDlg('Columns', 'MOU plot ' + esc(m.plot) + ' · tick what this client\'s sheet shows', `<div id="mc_list" style="display:grid;gap:8px">${draw()}</div>
+    <div class="row" style="gap:8px;margin-top:6px"><input id="mc_new" placeholder="Your own column, e.g. Cheque no." style="flex:1"><button type="button" class="btn" id="mc_add">+ Add column</button></div>`, 'Save columns', () => {
+      const chosen = [...document.querySelectorAll('[data-mc]')].filter(i => i.checked).map(i => i.dataset.mc);
+      if (!chosen.length) { $('#dlg_err').textContent = 'Tick at least one column.'; return false; }
+      const s = snap(); m.cols = chosen; m.custom = custom;
+      closeDlg(); commit(s, [{type: 'add', what: 'MOU columns changed', label: 'plot ' + m.plot, cid: m.cid}], 'Columns saved');
+    });
+  const list = $('#mc_list');
+  $('#mc_add').addEventListener('click', () => { const l = $('#mc_new').value.trim(); if (!l) return; const id = 'k' + stamp(); custom.push({id, label: l.slice(0, 40)});
+    const keep = new Set([...document.querySelectorAll('[data-mc]')].filter(i => i.checked).map(i => i.dataset.mc)); keep.add('c_' + id);
+    list.innerHTML = draw(); list.querySelectorAll('[data-mc]').forEach(i => { i.checked = keep.has(i.dataset.mc); }); $('#mc_new').value = ''; });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-mcrm]'); if (!b) return; e.preventDefault(); custom = custom.filter(x => x.id !== b.dataset.mcrm);
+    const keep = new Set([...document.querySelectorAll('[data-mc]')].filter(i => i.checked).map(i => i.dataset.mc)); list.innerHTML = draw(); list.querySelectorAll('[data-mc]').forEach(i => { i.checked = keep.has(i.dataset.mc); }); });
+}
 
 // ---------- Plots ----------
 V.plots = () => {
@@ -1966,7 +2208,7 @@ function incentiveDlg() {
     $('#ni_sum').innerHTML = bad ? esc(bad) : `Rate ${inr(r)} /sq yd${fin}`; };
   $('#ni_bk').addEventListener('change', () => { const b = bookingById[$('#ni_bk').value]; if (!b) return sum();
     const ag = agentsOf(b.by).find(a => OPTS.incAgents.includes(a)); $('#ni_by').value = ag || '';
-    $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; const bc = D.clients.find(c => c.bookings.includes(b.id)); $('#ni_sell').value = (bc ? plotFinal(bc, b.plot) : b.finalAmount) || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });
+    $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; const bc = D.clients.find(c => c.bookings.includes(b.id)); $('#ni_sell').value = (bc ? plotFinalBase(bc, b.plot) : b.finalAmount) || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });
   $('#dlg').addEventListener('input', sum); sum();
 }
 V.incentives = () => {
@@ -2124,7 +2366,7 @@ function snapAll() {
 function removedOps(s) {
   const ops = [];
   const have = {visits: D.visits, clients: D.clients, bookings: D.bookings, payments: D.payments, expenses: D.expenses, landowners: D.landowners, advances: D.advances, incentives: D.incentives,
-    registry: Object.values(D.registry), dastavej: Object.values(D.dastavej), ledger: D.contractors.flatMap(c => c.ledger), notes: D.notes};
+    registry: Object.values(D.registry), dastavej: Object.values(D.dastavej), ledger: D.contractors.flatMap(c => c.ledger), notes: D.notes, mou: D.mou};
   Object.entries(have).forEach(([k, arr]) => { const ids = new Set(arr.map(o => o.id)); Object.keys(s[k] || {}).forEach(id => { if (!ids.has(id)) ops.push({op: 'del', coll: k, id}); }); });
   Object.keys(s.plotOwners).forEach(k => { if (!(k in D.plotOwners)) ops.push({op: 'del', coll: 'plotOwners', id: k}); });
   return ops;
@@ -2138,10 +2380,12 @@ function cascadeDelete(coll, o) {
     Object.keys(D.plotOwners).forEach(k => { if (D.plotOwners[k] === o.id) delete D.plotOwners[k]; });
     D.visits.forEach(v => { if (v.client === o.id) v.client = null; });
     D.notes.filter(n => n.client === o.id).forEach(n => drop(D.notes, n.id));
+    D.mou.filter(m => m.cid === o.id).forEach(m => drop(D.mou, m.id));
     drop(D.clients, o.id);
   } else if (coll === 'bookings') {
     if (/hold/i.test(o.outcome || '')) freeHeldPlot(o);
     D.clients.forEach(c => { if (c.bookings.includes(o.id)) c.bookings = c.bookings.filter(x => x !== o.id); });
+    D.mou.filter(m => m.bid === o.id).forEach(m => drop(D.mou, m.id));
     drop(D.bookings, o.id);
   } else if (coll === 'registry' || coll === 'dastavej') {
     Object.keys(D[coll]).forEach(k => { if (D[coll][k].id === o.id) delete D[coll][k]; });
@@ -2412,7 +2656,7 @@ function problems() {
 // Taking a hold from a site visit stays. (The server refuses these changes too.)
 function agentViewOnly(page) {
   const view = $('#view');
-  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save]').forEach(el => el.remove());
+  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save], [data-moucreate], [data-mourow], [data-mouinc], [data-mouaddm], [data-mouplan], [data-moucols]').forEach(el => el.remove());
   if (page === 'client') view.querySelectorAll('[data-fu]').forEach(el => el.remove());
   if (page !== 'visits' && page !== 'visit' && page) view.querySelectorAll('.ed').forEach(el => el.classList.remove('ed')); // e.g. visit remarks inside a folder: view only there
   view.querySelectorAll('[data-flow=hold][data-vid]').forEach(el => { const v = IDX.visits[el.dataset.vid]; if (v && v.client) el.remove(); }); // a visit already in a folder: the admin adds the hold
@@ -2439,6 +2683,8 @@ function render() {
   else if (v === 'incentives') html = V.incentives();
   else if (v === 'history') html = V.history();
   else if (v === 'check') html = V.check();
+  else if (v === 'mous') html = V.mous();
+  else if (v === 'mou') { html = V.mou(a); nav = 'mous'; }
   else html = V.visits();
   if (isAgent() && v && !AGENT_PAGES.includes(v)) { html = '<h1>Not available</h1><p class="sub">This page is for Admins. Agents can use Site visits, Clients, Plots and My incentives.</p>'; nav = 'visits'; }
   renderNav(nav);
@@ -2463,6 +2709,11 @@ document.addEventListener('click', e => {
   const ph = t.closest('[data-phase]'); if (ph) { const k = ph.dataset.phase, o = k === 'after' ? 'before' : 'after'; plotView[k] = !plotView[k]; if (!plotView[k] && !plotView[o]) plotView[o] = true; render(); return; }
   const rf = t.closest('[data-refund]'); if (rf) { toggleRefund(rf.dataset.refund); return; }
   const mt = t.closest('[data-mouopt]'); if (mt) { toggleMou(mt.dataset.mouopt); return; }
+  const mo = t.closest('[data-moucreate],[data-mourow],[data-mouinc],[data-mouaddm],[data-mouplan],[data-moucols],[data-mouf]');
+  if (mo) { e.preventDefault(); const d = mo.dataset;
+    if (d.moucreate) mouCreateDlg(d.moucreate); else if (d.mourow) { const [mid, n] = d.mourow.split('|'); mouRowDlg(mid, +n); }
+    else if (d.mouinc) mouIncDlg(d.mouinc); else if (d.mouaddm) mouAddMonth(d.mouaddm); else if (d.mouplan) mouPlanDlg(d.mouplan); else if (d.moucols) mouColsDlg(d.moucols);
+    else if (d.mouf) { mouView.f = d.mouf; render(); } return; }
   const cs = t.closest('[data-csel]'); if (cs) { clientSel[cs.dataset.cid] = cs.dataset.csel; render(); return; }
   const pv = t.closest('[data-pv]'); if (pv) { plotView.mode = pv.dataset.pv; render(); return; }
   if (t.closest('[data-addvisit]')) { openAddVisit(); return; }
