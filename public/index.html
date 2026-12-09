@@ -1679,15 +1679,27 @@ V.client = id => {
   ${ret.length ? `<div class="note">${ret.length} returned cheque${ret.length > 1 ? 's' : ''} (${inr(ret.reduce((a, p) => a + (p.amount || 0), 0))}) not counted in Paid till now.</div>` : ''}
   ${(() => { // "How this folder was put together" is background info: a closed line at the bottom, opened with a click
     const src = c.links.length ? `<details class="srcinfo"><summary>How this folder was put together <span class="muted">(${c.links.length} source${c.links.length > 1 ? 's' : ''})</span></summary>${c.links.map(l => `<div>${val(l.name)} <span class="muted">· ${esc(l.source)}${l.plot ? ' · plot ' + esc(l.plot) : ''} · ${esc(l.how)}</span></div>`).join('')}</details>` : '';
-    // everything said by the client, newest first: call remarks, the hold remark, and the site visit remark with its follow-ups
-    const notes = clientNotes(c).concat(vs.filter(x => x.remark).map(x => ({date: x.date, kind: 'Site visit', text: x.remark, by: x.by, visit: x})))
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    // Remarks (owner, Dec 2026): one row per thing said — the site visit note, each follow-up (FU1, FU2 …) with its own
+    // date, the hold note, every "+ Add remark" — newest first, in the same order as the "latest remark" on the lists,
+    // so the top row (marked Latest) is exactly what the Site visits / Clients lists show.
+    const fvs = D.visits.filter(v => v.client === c.id);
+    const notes = [...fvs.flatMap(visitEntries), ...clientNotes(c)].map((e, i) => [e, i])
+      .sort((a, b) => String(b[0].date || '').localeCompare(String(a[0].date || '')) || RANK(b[0]) - RANK(a[0]) || b[1] - a[1]).map(x => x[0])
+      .filter((e, i, all) => !e.visit || all.findIndex(o => o.visit && o.kind === e.kind && o.date === e.date && o.text === e.text) === i); // two visits with the same note (one per plot): show it once
+    const latest = notes[0];
+    const kindCell = n => (n === latest ? '<span class="badge b-sold" style="margin-right:6px">Latest</span>' : '') + (n.note ? ed('notes', n.note, 'kind', 'select', 'noteKind')
+      : n.visit ? `<a data-go="#/visit/${n.visit.id}" style="cursor:pointer" title="Open the site visit">${n.fu ? `<span class="fu f${n.fu}">FU${n.fu}</span>${['', '', '', ' <span class="muted" style="font-size:11.5px">Sahil Bhai</span>', ' <span class="muted" style="font-size:11.5px">Pratik Sir</span>'][n.fu]}` : '<span class="fu f0">Visit</span> <span class="muted" style="font-size:11.5px">site visit</span>'}</a>`
+      : `<span class="badge b-hold">At hold</span>${n.plot ? ' <span class="muted">plot ' + esc(n.plot) + '</span>' : ''}`);
     const notesT = notes.length ? tbl('notes-' + c.id, [
-      {k: 'date', label: 'Date', type: 'date', get: n => n.date, cell: n => n.note ? ed('notes', n.note, 'date', 'date') : n.visit ? ed('visits', n.visit, 'date', 'date') : ed('bookings', n.hold, 'holdDate', 'date')},
-      {k: 'kind', label: 'Type', get: n => n.kind, cell: n => n.note ? ed('notes', n.note, 'kind', 'select', 'noteKind') : n.visit ? `<a data-go="#/visit/${n.visit.id}" class="badge b-dev" style="cursor:pointer">Site visit</a>` : `<span class="badge b-hold">At hold</span>${n.plot ? ' <span class="muted">plot ' + esc(n.plot) + '</span>' : ''}`},
-      {k: 'text', label: 'What the client said', nofilter: true, get: n => n.text, cell: n => n.note ? ed('notes', n.note, 'text') : n.visit ? `<div class="rcell">${ed('visits', n.visit, 'remark', 'text', '', remarkHtml(n.visit.remark, true))}<button type="button" class="addq" data-fu="${esc(n.visit.id)}" title="Add a follow-up to this site visit">+ FU</button></div>` : ed('bookings', n.hold, 'remarks')},
-      {k: 'by', label: 'Added by / agent', get: n => n.by || null}], notes, {noun: 'remarks'}).html : '<p class="muted" style="margin:0 0 6px">No remarks yet. After each payment call, add what the client said.</p>';
-    const remarksBlock = `<div class="row" style="justify-content:space-between;align-items:center;margin:6px 0 8px"><h2 style="font-size:15px;margin:0">Remarks</h2><button class="btn small" data-note="${esc(id)}">+ Add remark</button></div>${notesT}`;
+      {k: 'date', label: 'Date', type: 'date', get: n => n.date, cell: n => n.note ? ed('notes', n.note, 'date', 'date') : n.visit ? (n.fu ? fd(n.date) : ed('visits', n.visit, 'date', 'date')) : ed('bookings', n.hold, 'holdDate', 'date')},
+      {k: 'kind', label: 'Type', get: n => n === latest ? 'Latest' : n.note ? (n.kind || 'Call') : n.visit ? (n.fu ? 'FU' + n.fu : 'Site visit') : 'At hold', cell: kindCell},
+      {k: 'text', label: 'What the client said', nofilter: true, get: n => n.text, cell: n => n.note ? ed('notes', n.note, 'text')
+        : n.visit ? ed('visits', n.visit, 'remark', 'text', '', `<span${n === latest ? ' style="font-weight:600"' : ''}>${esc(n.text)}</span>`)
+        : ed('bookings', n.hold, 'remarks', 'text', '', `<span${n === latest ? ' style="font-weight:600"' : ''}>${esc(n.text)}</span>`)},
+      {k: 'by', label: 'Added by / agent', get: n => n.by || (n.visit ? n.visit.by : n.hold ? n.hold.by : null) || null}], notes, {noun: 'remarks'}).html
+      : '<p class="muted" style="margin:0 0 6px">No remarks yet. After each payment call, add what the client said.</p>';
+    const fuVisit = [...fvs].sort(byVisitDate).pop();
+    const remarksBlock = `<div class="row" style="justify-content:space-between;align-items:center;margin:6px 0 8px"><h2 style="font-size:15px;margin:0">Remarks</h2><div class="row" style="gap:8px">${fuVisit ? `<button class="btn small" type="button" data-fu="${esc(fuVisit.id)}" title="Add a follow-up to the site visit">+ Add follow-up</button>` : ''}<button class="btn small" data-note="${esc(id)}">+ Add remark</button></div></div>${notesT}`;
     const main = `${shownPlots.map(plotCard).join('')}<div class="row" style="justify-content:space-between;align-items:center;margin:14px 0 8px"><h2 style="font-size:15px;margin:0">Payments${sel !== 'all' ? ' for plot ' + esc(sel) : ''}</h2><button class="btn primary small" data-flow="pay" data-cid="${esc(id)}">+ Add payment</button></div>${payT}<div style="margin-top:18px">${remarksBlock}</div>${src}`; // Remarks at the bottom (owner, Dec 2026): the latest remark is what counts, and it shows on the Site visits / Clients lists
     return `<div>${main}</div>`; })()}`;
 };
