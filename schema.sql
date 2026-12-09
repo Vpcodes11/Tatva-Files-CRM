@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS trash (
   user_name   TEXT,
   at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   restored_at TEXT,
-  restored_by TEXT
+  restored_by TEXT,
+  remark      TEXT
 );
 CREATE INDEX IF NOT EXISTS trash_grp ON trash (grp);
 

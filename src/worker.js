@@ -23,7 +23,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS backups (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, note TEXT, n_records INTEGER, by_name TEXT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
   `CREATE TABLE IF NOT EXISTS backup_records (backup_id INTEGER NOT NULL, coll TEXT NOT NULL, id TEXT NOT NULL, sr INTEGER, data TEXT NOT NULL, PRIMARY KEY (backup_id, coll, id))`,
   `INSERT OR IGNORE INTO meta (key, value) VALUES ('version', '0')`,
-  `CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT NOT NULL, coll TEXT NOT NULL, rec_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, label TEXT, user_id INTEGER, user_name TEXT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), restored_at TEXT, restored_by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT NOT NULL, coll TEXT NOT NULL, rec_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, label TEXT, user_id INTEGER, user_name TEXT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), restored_at TEXT, restored_by TEXT, remark TEXT)`,
   `CREATE INDEX IF NOT EXISTS trash_grp ON trash (grp)`
 ];
 let schemaReady = false;
@@ -32,6 +32,9 @@ async function ensureSchema(env) {
   await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
   // users.must_change (Dec 2026): 1 = the user must set their own password at the next sign-in
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* already there */ }
+  await env.DB.prepare('ALTER TABLE trash ADD COLUMN remark TEXT').run().catch(e => {
+    if (!String(e.message).includes('duplicate column name: remark')) throw e;
+  });
   await migrateVisitRemarks(env);
   await migrateBookingAmounts(env);
   await migrateConvertedToBooked(env);
@@ -448,6 +451,12 @@ async function apiOps(env, req, user) {
     }
     if (op.coll === 'meta' && (op.op === 'del' || op.id !== 'settings' || user.role !== 'Super admin'))
       return fail(403, 'Only a Super admin can change the settings.');
+    let remark;
+    if (op.op === 'del' || (op.op === 'put' && op.grp)) {
+      if (user.role !== 'Super admin') return fail(403, 'Only a Super admin can delete.');
+      remark = typeof op.remark === 'string' ? op.remark.trim() : '';
+      if (!remark || remark.length > 500) return fail(400, 'Enter a deletion remark (up to 500 characters).');
+    }
     if (op.op === 'patch' && op.undoOf) {
       // Undo (owner, Nov 27 2026): a Super admin can undo anyone's change, an Admin only an Agent's or their own,
       // an Agent only their own.
@@ -494,9 +503,8 @@ async function apiOps(env, req, user) {
       if (lock) return fail(403, lock);
       if (op.coll === 'bookings') { const no = await lapseRefusal(env, cur, data, getRec); if (no) return fail(403, no); }
       if (op.grp && cur != null) {
-        if (user.role !== 'Super admin') return fail(403, 'Only a Super admin can delete.');
-        stmts.push(env.DB.prepare('INSERT INTO trash (grp, coll, rec_id, kind, data, label, user_id, user_name) VALUES (?,?,?,?,?,?,?,?)')
-          .bind(op.grp, op.coll, op.id, 'before', JSON.stringify(cur), String(op.label || '').slice(0, 300), user.id, user.name));
+        stmts.push(env.DB.prepare('INSERT INTO trash (grp, coll, rec_id, kind, data, label, user_id, user_name, remark) VALUES (?,?,?,?,?,?,?,?,?)')
+          .bind(op.grp, op.coll, op.id, 'before', JSON.stringify(cur), String(op.label || '').slice(0, 300), user.id, user.name, remark));
       }
       if (op.coll === 'plotOwners') {
         stmts.push(env.DB.prepare(`INSERT INTO records (coll, id, sr, data, updated_at, updated_by) VALUES (?,?,NULL,?,?,?)
@@ -516,15 +524,14 @@ async function apiOps(env, req, user) {
         ON CONFLICT (coll, id) DO UPDATE SET sr = excluded.sr, data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
         .bind(op.coll, op.id, sr, JSON.stringify(data), now(), user.name));
     } else if (op.op === 'del') {
-      if (user.role !== 'Super admin') return fail(403, 'Only a Super admin can delete.');
       if (!COLLS.has(op.coll) || op.coll === 'plots' || typeof op.id !== 'string' || !op.id) return fail(400, 'This cannot be deleted.');
       if (typeof op.grp !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(op.grp)) return fail(400, 'Missing delete group.');
       const key = op.coll + '|' + op.id;
       const cur = working[key] !== undefined ? working[key] : await getRec(op.coll, op.id);
       if (cur == null) return fail(404, 'This record no longer exists. Refresh the page.');
       working[key] = null;
-      stmts.push(env.DB.prepare('INSERT INTO trash (grp, coll, rec_id, kind, data, label, user_id, user_name) VALUES (?,?,?,?,?,?,?,?)')
-        .bind(op.grp, op.coll, op.id, 'deleted', JSON.stringify(cur), String(op.label || '').slice(0, 300), user.id, user.name));
+      stmts.push(env.DB.prepare('INSERT INTO trash (grp, coll, rec_id, kind, data, label, user_id, user_name, remark) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(op.grp, op.coll, op.id, 'deleted', JSON.stringify(cur), String(op.label || '').slice(0, 300), user.id, user.name, remark));
       stmts.push(env.DB.prepare('DELETE FROM records WHERE coll = ? AND id = ?').bind(op.coll, op.id));
     } else if (op.op === 'step') {
       if (!['hold', 'book', 'pay', 'lapse', 'visit', 'expense', 'delete', 'add'].includes(op.type)) return fail(400, 'Unknown step.');
@@ -619,6 +626,7 @@ async function apiTrash(env, user) {
   const r = await env.DB.prepare(`SELECT grp, MIN(at) AS at, MAX(user_name) AS user_name, MAX(restored_at) AS restored_at, MAX(restored_by) AS restored_by,
       SUM(kind = 'deleted') AS deleted, SUM(kind = 'before') AS changed,
       (SELECT label FROM trash t2 WHERE t2.grp = trash.grp ORDER BY t2.id LIMIT 1) AS label,
+      (SELECT remark FROM trash t2 WHERE t2.grp = trash.grp ORDER BY t2.id LIMIT 1) AS remark,
       GROUP_CONCAT(CASE WHEN kind = 'deleted' THEN coll END) AS colls
     FROM trash GROUP BY grp ORDER BY MIN(id) DESC LIMIT 500`).all();
   return json({groups: r.results});

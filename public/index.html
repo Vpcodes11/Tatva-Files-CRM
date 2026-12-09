@@ -200,7 +200,9 @@ td.pcell,th.pcell{width:30px;padding-left:0!important;padding-right:6px!importan
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
 .stat small{color:var(--ink3);font-size:12px}.stat div{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .tmeta .exp{float:right;color:var(--ink3)}.tmeta .exp a{cursor:pointer;color:var(--accent);font-weight:600}
-.danger{color:var(--lapsed)!important;border-color:#e7c9c4!important}
+.btn.danger{color:var(--lapsed);border-color:var(--lapsed)}
+.btn.danger:hover{background:var(--lapsed-bg);border-color:var(--lapsed)}
+.btn.primary.danger,.btn.primary.danger:hover{background:var(--lapsed);border-color:var(--lapsed);color:var(--panel)}
 .dlg .df .left{margin-right:auto}
 .rmk{display:flex;flex-direction:column;gap:3px;max-width:400px;font-size:12.5px;line-height:1.35}
 .rmk>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink3)}
@@ -336,6 +338,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 .dlg .df .btn{min-height:46px;padding:0 22px;border-radius:12px;font-size:14.5px;font-weight:650;display:inline-flex;align-items:center;justify-content:center}
 .dlg .df .btn.ghost{background:var(--ghost);border-color:transparent;color:var(--ink2)}.dlg .df .btn.ghost:hover{background:var(--ghost-h)}
 .dlg .df .btn.primary{box-shadow:0 6px 16px rgba(138,90,43,.28)}.dlg .df .btn.primary:hover{filter:brightness(1.08)}
+.dlg .df .btn.primary.danger{box-shadow:var(--shadow-sm)}
 .dlg .err:empty{display:none}
 .dlg .err{background:var(--lapsed-bg);border-radius:10px;padding:9px 12px;margin:0;font-weight:550}
 @media (max-width:640px){
@@ -2018,14 +2021,22 @@ function deleteDlg(coll, id, go) {
     const nb = o.bookings.length, np = D.payments.filter(p => p.clients.includes(o.id)).length;
     extra = `<p style="margin:0">This also deletes the folder's <b>${nb} booking${nb === 1 ? '' : 's'}</b> and <b>${np} payment${np === 1 ? '' : 's'}</b>. Plots it was holding go back to Unsold. Site visits stay, unlinked.</p>`;
   }
-  openDlg('Delete?', esc(label), `${extra}<p style="margin:0">It moves to <b>Admin → Deleted items</b> with who deleted it and when, and a Super admin can restore it from there.</p>`, 'Delete', () => {
+  openDlg('Delete?', esc(label), `${extra}<p style="margin:0">It moves to <b>Admin → Deleted items</b> with the remark and who deleted it. A Super admin can restore it from there.</p>
+    <label>Deletion remark <span class="muted">(required)</span><textarea id="delete_remark" required maxlength="500" aria-describedby="dlg_err"></textarea></label>`, 'Delete', () => {
+    const field = $('#delete_remark');
+    const remark = field.value.trim();
+    if (!remark || remark.length > 500) {
+      $('#dlg_err').textContent = 'Enter a deletion remark (up to 500 characters).';
+      field.focus();
+      return;
+    }
     const s = snapAll(); closeDlg(); cascadeDelete(coll, o); reindex();
     const grp = 'G' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    const ops = removedOps(s).concat(diffOps(s)).map(x => ({...x, grp, label}));
+    const ops = removedOps(s).concat(diffOps(s)).map(x => ({...x, grp, label, remark}));
     ops.push({op: 'step', type: 'delete', data: {grp, label, coll, id}});
     if (go) location.hash = go; else render();
     saving = true;
-    sendOps(ops).then(() => { store.flows.push({type: 'delete', grp, label, user: ME.name, role: ME.role, at: new Date().toISOString()}); toast('Deleted. You can restore it from Deleted items.'); render(); })
+    sendOps(ops).then(() => { TRASH = null; store.flows.push({type: 'delete', grp, label, user: ME.name, role: ME.role, at: new Date().toISOString()}); toast('Deleted. You can restore it from Deleted items.'); render(); })
       .catch(e => { toast(e.message + ' Reloading…'); setTimeout(() => location.reload(), 2500); }).finally(() => { saving = false; });
   });
   const ok = $('[data-dlgok]'); if (ok) ok.classList.add('danger');
@@ -2039,6 +2050,7 @@ V.trash = () => {
     {k: 'label', label: 'What', nofilter: true, get: g => g.label, cell: g => `<b>${esc(g.label || '')}</b>`},
     {k: 'n', label: 'Records', type: 'num', get: g => g.deleted, cell: g => `${g.deleted} deleted${g.changed ? `, ${g.changed} changed` : ''}`},
     {k: 'by', label: 'Deleted by', get: g => g.user_name},
+    {k: 'remark', label: 'Remark', get: g => g.remark || '', cell: g => esc(g.remark || '—')},
     {k: 'st', label: 'Status', get: g => g.restored_at ? 'Restored' : 'Deleted', cell: g => g.restored_at ? `<span class="badge b-sold">Restored</span> <span class="muted">by ${esc(g.restored_by || '')}</span>` : '<span class="badge b-lapsed">Deleted</span>'},
     {k: 'act', label: '', nofilter: true, get: () => null, cell: g => g.restored_at ? '' : `<button class="btn small" data-restore="${esc(g.grp)}">Restore</button>`}
   ], TRASH, {noun: 'deletions', title: 'Deleted items'});
@@ -2073,6 +2085,7 @@ function restoreBackup(id) {
     const btn = $('.dlg [data-dlgok]'); btn.disabled = true;
     api('/api/backups/' + id + '/restore', {body: {}}).then(r => { closeDlg(); toast('Backup restored: ' + r.records + ' records. Reloading…'); setTimeout(() => location.reload(), 900); }).catch(e => { btn.disabled = false; err(e.message); });
   });
+  $('[data-dlgok]').classList.add('danger');
 }
 
 // ---------- Users ----------
