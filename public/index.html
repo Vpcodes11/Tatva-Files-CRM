@@ -859,7 +859,7 @@ const allAgents = () => [...new Set([...D.visits, ...D.bookings, ...D.incentives
 const OPTS = {
   visitStatus: ['Follow up 1', 'Follow up 2', 'Follow up 3', 'Follow up 4', 'Booked', 'Lapsed'],
   get agents() { return [...allAgents(), 'Company']; },
-  get incAgents() { return allAgents().filter(a => !/pratik/i.test(a)); },
+  get incAgents() { return [...allAgents().filter(a => !/pratik/i.test(a)), 'Company']; }, // QA BUG-006: Company bookings too
   outcome: ['Plot On Hold', 'Booked', 'Lapsed'],
   plotStatus: ['UNSOLD', 'HOLD', 'SOLD OUT', 'DEVELOPMENT AREA'],
   forWhat: ['Plots', 'Villas', 'Plots, Villas'],
@@ -1037,6 +1037,12 @@ document.addEventListener('click', e => {
     detGroups(fields).forEach(({mf, dets}) => { const keep = detailsFor($('#' + mf.nm).value).map(d => d[0]);
       dets.filter(x => !keep.includes(x.f) && getF(x.coll, x.o, x.f)).forEach(x => { const c = changes.find(c => c.x === x); if (c) c.nv = null; else changes.push({x, nv: null}); }); });
     // boxes that must not be emptied (QA BUG-014: a visit's agent; also its date and name, as in the Add visit form)
+    // QA BUG-001: a phone number is 10 digits (spaces, dashes and a leading +91 / 0 are dropped); anything else is refused
+    for (const ch of changes) if (['visits', 'clients'].includes(ch.x.coll) && ch.x.f === 'phone' && ch.nv != null) {
+      const d = String(ch.nv).replace(/[\s\-().]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '');
+      if (!/^\d{10}$/.test(d)) { $('#dlg_err').textContent = 'Phone number should have 10 digits (e.g. 9824012345).'; return; }
+      ch.nv = d; if (String(getF(ch.x.coll, ch.x.o, 'phone') ?? '') === d) changes.splice(changes.indexOf(ch), 1);
+    }
     const MUST = {visits: {by: 'Choose at least one agent.', date: 'Enter the visit date.', name: 'Enter the visitor name.'}};
     const empty = changes.find(({x, nv}) => (MUST[x.coll] || {})[x.f] && (nv == null || nv === ''));
     if (empty) { $('#dlg_err').textContent = MUST[empty.x.coll][empty.x.f]; return; }
@@ -1046,6 +1052,15 @@ document.addEventListener('click', e => {
     const badBook = changes.find(({x, nv}) => x.coll === 'visits' && x.f === 'status' && nv === 'Booked' && !visitHasBooking(x.o));
     if (badBook) { $('#dlg_err').textContent = 'A visit becomes Booked only when its plot is booked: use "Take hold", then "Booked" in the client folder.'; return; }
     if (!changes.length) { closeDlg(); return; }
+    // QA BUG-004: the MOU section and the folder's Document status must agree — filling in the MOU (Opted + date or
+    // number) moves a "MOU not done" / empty Document status to "MOU done" in the same save (in Edit history, undoable)
+    [...new Set(changes.filter(ch => ch.x.coll === 'bookings').map(ch => ch.x.o))].forEach(bk => {
+      const after = {...bk}; changes.filter(ch => ch.x.o === bk).forEach(ch => { after[ch.x.f] = ch.nv; });
+      const c = D.clients.find(x => x.bookings.includes(bk.id));
+      if (!c || changes.some(ch => ch.x.o === c && ch.x.f === 'docStatus')) return;
+      if (mouDone(after) && !mouDone(bk) && (!c.docStatus || /^mou not done$/i.test(c.docStatus))) changes.push({x: {coll: 'clients', id: c.id, f: 'docStatus', o: c}, nv: 'MOU done'});
+      else if (!mouDone(after) && mouDone(bk) && /^mou done$/i.test(c.docStatus || '')) changes.push({x: {coll: 'clients', id: c.id, f: 'docStatus', o: c}, nv: 'MOU not done'});
+    });
     const ops = [], copies = {};
     changes.forEach(({x, nv}) => { ops.push({op: 'patch', coll: x.coll, id: x.id, field: x.f, value: nv, label: describe(x.coll, x.o)});
     });
@@ -1377,8 +1392,11 @@ function toggleMou(bid) {
   const b = bookingById[bid]; if (!b || saving) return;
   const v = b.mouOpted === 'Opted' ? 'Not opted' : 'Opted';
   saving = true;
-  sendOps([{op: 'patch', coll: 'bookings', id: b.id, field: 'mouOpted', value: v, label: describe('bookings', b)}])
-    .then(() => { setF('bookings', b, 'mouOpted', v); editedSet.add('bookings|' + b.id + '|mouOpted'); render(); toast(v === 'Opted' ? 'MOU turned on. Use the pencil to fill in the details.' : 'MOU turned off'); })
+  // keep the folder's Document status in step (QA BUG-004): switching a filled-in MOU off / on moves "MOU done" ↔ "MOU not done"
+  const c = D.clients.find(x => x.bookings.includes(b.id)); const after = {...b, mouOpted: v};
+  const ds = !c ? null : !mouDone(after) && mouDone(b) && /^mou done$/i.test(c.docStatus || '') ? 'MOU not done' : mouDone(after) && !mouDone(b) && (!c.docStatus || /^mou not done$/i.test(c.docStatus)) ? 'MOU done' : null;
+  sendOps([{op: 'patch', coll: 'bookings', id: b.id, field: 'mouOpted', value: v, label: describe('bookings', b)}].concat(ds ? [{op: 'patch', coll: 'clients', id: c.id, field: 'docStatus', value: ds, label: describe('clients', c)}] : []))
+    .then(() => { setF('bookings', b, 'mouOpted', v); if (ds) setF('clients', c, 'docStatus', ds); editedSet.add('bookings|' + b.id + '|mouOpted'); render(); toast(v === 'Opted' ? 'MOU turned on. Use the pencil to fill in the details.' : 'MOU turned off'); })
     .catch(e => toast(e.message)).finally(() => { saving = false; });
 }
 function flowDlg(ds) {
@@ -1567,7 +1585,11 @@ V.client = id => {
     ? {no: plots.join(', ') || '—', size: clientSize(c), final: sum(plots.map(finalOf)) ?? final, paid}
     : {no: sel, size: D.plots[sel] ? D.plots[sel].area : null, final: finalOf(sel), paid: Math.round(plotPaid(sel))};
   const rem = H.final != null ? H.final - H.paid : null;
-  const perYd = H.final != null && H.size ? Math.round(H.final / H.size) : null;
+  // QA BUG-005: price per sq yd only over plots that have a final amount (a held plot with no price yet doesn't dilute it)
+  const priced = (sel === 'all' ? plots : [sel]).filter(pn => finalOf(pn) > 0 && D.plots[pn] && D.plots[pn].area > 0);
+  const pYdFinal = priced.reduce((a, pn) => a + finalOf(pn), 0), pYdSize = priced.reduce((a, pn) => a + D.plots[pn].area, 0);
+  const perYd = pYdSize ? Math.round(pYdFinal / pYdSize) : null;
+  const perYdNote = sel === 'all' && priced.length && priced.length < plots.length ? `<span class="muted" style="font-size:11.5px;display:block;font-weight:400">plots ${esc(priced.join(', '))} only</span>` : '';
   const shownPlots = sel === 'all' ? plots : [sel];
   const allPays = pays.concat(typedDpRows(c)); // + the typed DP rows, so the table total = Paid till now
   const shownPays = sel === 'all' ? allPays : allPays.filter(p => (p.plots || []).includes(sel));
@@ -1586,7 +1608,7 @@ V.client = id => {
       const pop = ents.length ? `<div class="dpop"><b style="display:block;margin-bottom:6px">DP payments · plot ${esc(b.plot || '')}</b><table><tbody>${ents.map(x => `<tr${x.returned ? ' class="x" title="Cheque returned: not counted"' : ''}><td>${fd(x.date)}</td><td>${esc(x.mode || '—')}</td><td class="muted">${x.typed ? 'on the booking' : esc(x.note || '')}</td><td class="r">${inr(x.amount)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="r">${inr(dpTotal(b))}</td></tr></tfoot></table></div>` : '';
       const total = pays.length ? inr(dpTotal(b)) : ed('bookings', b, 'dpAmount', 'money');
       return [['DP date', pays.length ? fd(last.date) : ed('bookings', b, 'dpDate', 'date')],
-        ['DP amount', `<span class="dpw" tabindex="0">${total}${ents.length ? `<span class="dpn">${ents.length} payment${ents.length > 1 ? 's' : ''}</span>` : ''}${pop}</span>${add}`],
+        ['DP amount', `<span class="dpw" tabindex="0">${total}${ents.length ? ` <span class="dpn">${ents.length} payment${ents.length > 1 ? 's' : ''}</span>` : ''}${pop}</span>${add}`],
         ['DP mode', pays.length ? esc([...new Set(ents.map(x => x.mode).filter(Boolean))].join(', ') || '—') : ed('bookings', b, 'dpMode', 'select', 'payMode')]]; };
     const kv3 = pairs => kv(pairs).replace('<div class="grid2">', '<div class="grid2 g3">');
     const hb = b ? `<div class="psub">Hold and booking</div>${kv3([
@@ -1642,7 +1664,7 @@ V.client = id => {
   ${multi ? `<div class="segbar"><small>Showing</small><div class="segs" role="tablist"><span class="seg${sel === 'all' ? ' on' : ''}" role="tab" aria-selected="${sel === 'all'}" data-cid="${esc(id)}" data-csel="all">All plots</span>${plots.map(pn => `<span class="seg${sel === pn ? ' on' : ''}" role="tab" aria-selected="${sel === pn}" data-cid="${esc(id)}" data-csel="${esc(pn)}">Plot ${esc(pn)}</span>`).join('')}</div></div>` : ''}
   <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div class="stat"><small>Plot no.</small><div>${esc(H.no)}</div></div>
   <div class="stat"><small>Plot size</small><div>${H.size != null ? (Math.round(H.size * 100) / 100).toLocaleString('en-IN') + ' <span style="font-size:12px;color:var(--ink3)">sq yd</span>' : '—'}</div></div>
-  <div class="stat"><small>Price per sq yd</small><div>${perYd != null ? inr(perYd) : '—'}</div></div>
+  <div class="stat"><small>Price per sq yd</small><div>${perYd != null ? inr(perYd) + perYdNote : '—'}</div></div>
   <div class="stat"><small>Final amount</small><div>${(() => { const fb = sel !== 'all' ? finalBk(sel) : plots.length === 1 ? finalBk(plots[0]) : null;
     return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.final)) : inr(H.final); })()}</div></div>
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
@@ -1828,8 +1850,20 @@ function mkDocRec(kind, no, cid) {
   const o = kind === 'dastavej'
     ? {id: String(no), plot: String(no), client: c ? c.name : null, deliveryDate: null, date: null, fy: null, finalAmount: b ? (c ? plotFinal(c, String(no)) : b.finalAmount || null) : null, onlineCheque: null, cash: null, status: null, kind: 'SALE', trpl: D.plots[no] && D.plots[no].trpl || null, added: true}
     : {id: String(no), plot: String(no), client: c ? c.name : null, vakilAmount: null, vakilDate: null, vakilMode: null, maintenanceAmount: null, maintenanceDate: null, maintenanceMode: null, added: true};
-  D[kind][no] = o;
-  saveRecs([[kind, o]], {what: kind === 'dastavej' ? 'Dastavej details added' : 'Registry & maintenance added', label: 'Plot ' + no, cid: c ? c.id : null}, 'Added for plot ' + no + '. Fill in the details.', null, () => openPenFor(kind, no));
+  // QA (registry): the form comes first — Cancel creates nothing; Save creates the record with what was typed, once at
+  // least one box is filled in. The creation and its values are in Edit history ("… added", with the details).
+  const F = kind === 'dastavej'
+    ? [['client', 'Name on dastavej', 'text'], ['date', 'Date of dastavej', 'date'], ['deliveryDate', 'Dastavej delivery date', 'date'], ['finalAmount', 'Final amount (₹)', 'money']]
+    : [['vakilAmount', 'Vakil fee (₹)', 'money'], ['vakilDate', 'Vakil date', 'date'], ['maintenanceAmount', 'Maintenance deposit (₹)', 'money'], ['maintenanceDate', 'Deposit date', 'date']];
+  const box = ([f, l, k]) => `<label>${esc(l)}<input id="mk_${f}" ${k === 'money' ? AMT_ATTR : k === 'date' ? 'type="date"' : 'autocomplete="off"'} value="${esc(o[f] ?? '')}"></label>`;
+  openDlg(kind === 'dastavej' ? 'Add dastavej details' : 'Add registry & maintenance', 'Plot ' + esc(no) + (c ? ' · ' + esc(c.name) : ''), `<div class="g2">${F.map(box).join('')}</div>`, 'Save', () => {
+    const vals = Object.fromEntries(F.map(([f, , k]) => { const v = $('#mk_' + f).value.trim(); return [f, v === '' ? null : k === 'money' ? Number(v) : v]; }));
+    const filled = F.filter(([f]) => vals[f] != null && !(f === 'client' && vals[f] === o.client) && !(f === 'finalAmount' && vals[f] === o.finalAmount));
+    if (!filled.length) { $('#dlg_err').textContent = 'Fill in at least one box, or press Cancel (nothing is added).'; return; }
+    const rec = {...o, ...vals}; D[kind][no] = rec; closeDlg();
+    const what = F.filter(([f]) => vals[f] != null).map(([f, l, k]) => l.replace(' (₹)', '') + ': ' + (k === 'money' ? inr(vals[f]) : k === 'date' ? fd(vals[f]) : vals[f])).join(' · ');
+    saveRecs([[kind, rec]], {what: kind === 'dastavej' ? 'Dastavej details added' : 'Registry & maintenance added', label: 'Plot ' + no + (what ? ' · ' + what : ''), cid: c ? c.id : null}, (kind === 'dastavej' ? 'Dastavej details' : 'Registry & maintenance') + ' added for plot ' + no);
+  }, true);
 }
 function contractorDlg() {
   openDlg('Add contractor', 'A new contractor gets their own folder and ledger, and shows in the Contractor box of new site expenses.', `<label>Name *<input id="nc_name" maxlength="60" placeholder="e.g. Ramesh Bhai"></label>`, 'Add contractor', () => {
@@ -1909,7 +1943,10 @@ function incentiveDlg() {
   }, true);
   const sum = () => { const x = {size: +$('#ni_size').value || null, sellAmount: +$('#ni_sell').value || null, slab: $('#ni_slab').value === '' ? null : +$('#ni_slab').value, advance: +$('#ni_adv').value || 0};
     const bad = !$('#ni_bk').value ? 'Choose a booking.' : incProblem({size: $('#ni_size').value, sell: $('#ni_sell').value, slab: $('#ni_slab').value, adv: $('#ni_adv').value}, false);
-    const r = incRate(x), f = incFinal(x); $('#ni_sum').innerHTML = bad ? esc(bad) : `Rate ${inr(r)} /sq yd${f != null ? ` · <b>Final incentive ${inr(f)}</b>` : ' · enter the slab'}`; };
+    const r = incRate(x), f = incFinal(x);
+    // QA BUG-017: an advance bigger than the incentive earned gives a negative final — say what it means instead of "₹-…"
+    const fin = f == null ? ' · enter the slab' : f < 0 ? ` · <b style="color:var(--lapsed)">Final −${inr(-f)}</b>: the advance (${inr(x.advance)}) is more than the incentive earned (${inr(f + x.advance)}), so ${inr(-f)} is to be recovered from the agent.` : ` · <b>Final incentive ${inr(f)}</b>`;
+    $('#ni_sum').innerHTML = bad ? esc(bad) : `Rate ${inr(r)} /sq yd${fin}`; };
   $('#ni_bk').addEventListener('change', () => { const b = bookingById[$('#ni_bk').value]; if (!b) return sum();
     const ag = agentsOf(b.by).find(a => OPTS.incAgents.includes(a)); $('#ni_by').value = ag || '';
     $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; const bc = D.clients.find(c => c.bookings.includes(b.id)); $('#ni_sell').value = (bc ? plotFinal(bc, b.plot) : b.finalAmount) || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });
@@ -1926,7 +1963,7 @@ V.incentives = () => {
     {k: 'type', label: 'Type', get: x => x.type, cell: x => ed('incentives', x, 'type', 'select', 'incType')},
     {k: 'slab', label: 'Slab', type: 'money', get: x => x.slab, cell: x => ed('incentives', x, 'slab', 'money')},
     {k: 'adv', label: 'Advance', type: 'money', get: x => x.advance, cell: x => ed('incentives', x, 'advance', 'money')},
-    {k: 'final', label: 'Final', type: 'money', get: incFinal, cell: x => `<b title="Slab × (rate ÷ ${inr(x.standardRate || stdRate())}) × (size ÷ 200) − advance">${inr(incFinal(x))}</b>`},
+    {k: 'final', label: 'Final', type: 'money', get: incFinal, cell: x => { const f = incFinal(x); return `<b title="Slab × (rate ÷ ${inr(x.standardRate || stdRate())}) × (size ÷ 200) − advance">${f != null && f < 0 ? '−' + inr(-f) : inr(f)}</b>${f != null && f < 0 ? '<div class="muted" style="font-size:11.5px;color:var(--lapsed)">advance more than earned: to recover</div>' : ''}`; }},
     {k: 'pend', label: 'Pending', type: 'money', get: x => x.pending, cell: x => ed('incentives', x, 'pending', 'money')}], D.incentives, {totals: ['final', 'pend'], noun: 'rows'});
   const bk = D.bookings.filter(b => b.incentiveStatus || b.incentiveReleased || b.incentivePending);
   const agents = {}; bk.filter(b => !/pratik/i.test(b.by || '')).forEach(b => { const a = b.by || 'Not marked'; const g = agents[a] = agents[a] || {name: a, n: 0, rel: 0, pend: 0}; g.n++; g.rel += b.incentiveReleased || 0; g.pend += b.incentivePending || 0; });

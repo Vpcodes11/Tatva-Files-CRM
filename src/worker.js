@@ -40,6 +40,7 @@ async function ensureSchema(env) {
   await migrateConvertedToBooked(env);
   await migratePayModes(env);
   await migrateMouOpted(env);
+  await migrateDocStatusMou(env);
   await migrateAnjaneeName(env);
   if (!(await env.DB.prepare('SELECT COUNT(*) AS n FROM backups').first('n')) && (await env.DB.prepare('SELECT COUNT(*) AS n FROM records').first('n'))) await makeBackup(env, 'manual', 'First backup', 'automatic');
   schemaReady = true;
@@ -62,6 +63,27 @@ async function migrateAnjaneeName(env) {
     env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migr_anjanee_name', ?)").bind(String(stmts.length)),
     env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'")
   ]);
+}
+
+// One-time change (QA BUG-004, Dec 2026): a client whose MOU is filled in (a booking with MOU Opted and an MOU date or
+// number) but whose Document status still says "MOU not done" (or nothing) gets "MOU done", so the folder doesn't say
+// "MOU not done" while refusing to lapse the plot because the MOU is done. Logged in Edit history (undoable).
+async function migrateDocStatusMou(env) {
+  if (await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_doc_mou'").first('value')) return;
+  const bks = (await env.DB.prepare("SELECT id, data FROM records WHERE coll = 'bookings'").all()).results.map(r => JSON.parse(r.data));
+  const done = new Set(bks.filter(b => b.mouOpted === 'Opted' && (b.mouDate || b.mouNo) && /convert|^booked$|hold/i.test(String(b.outcome || ''))).map(b => b.id));
+  const stmts = [];
+  if (done.size) for (const r of (await env.DB.prepare("SELECT id, data FROM records WHERE coll = 'clients'").all()).results) {
+    const c = JSON.parse(r.data); if (!(c.bookings || []).some(id => done.has(id))) continue;
+    if (c.docStatus && !/^mou not done$/i.test(c.docStatus)) continue;
+    const old = c.docStatus ?? null; c.docStatus = 'MOU done';
+    stmts.push(env.DB.prepare("UPDATE records SET data = ?, updated_at = ?, updated_by = 'update' WHERE coll = 'clients' AND id = ?").bind(JSON.stringify(c), now(), r.id));
+    stmts.push(env.DB.prepare("INSERT INTO edits (coll, rec_id, field, old, new, label, user_name, role) VALUES ('clients', ?, 'docStatus', ?, ?, ?, 'CRM update', 'Super admin')")
+      .bind(r.id, JSON.stringify(old), JSON.stringify('MOU done'), String(c.name || '') + ' · MOU filled in, so Document status = MOU done'));
+  }
+  stmts.push(env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migr_doc_mou', ?)").bind(String(stmts.length / 2)));
+  stmts.push(env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'"));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
 // One-time change (Nov 2026): the MOU section starts with "MOU: Opted / Not opted". Bookings whose old MOU column
@@ -485,6 +507,9 @@ async function apiOps(env, req, user) {
           lapsedVisit = true;
         }
       }
+      // QA BUG-001: a phone number typed with the pencil must be 10 digits (old sheet values are left as they are)
+      if (['visits', 'clients'].includes(op.coll) && op.field === 'phone' && op.value != null && op.value !== '' && !op.undoOf && !/^\d{10}$/.test(String(op.value)))
+        return fail(400, 'Phone number should have 10 digits.');
       // QA (Dec 2026): a visit not in a client folder cannot be marked Booked by hand — Booked comes only from booking a
       // plot (hold → Booked in the folder). Undoing an edit may put back an old value.
       if (op.coll === 'visits' && op.field === 'status' && !cur.client && !op.undoOf && isConvertedVisitStatus(op.value) && !isConvertedVisitStatus(cur.status))

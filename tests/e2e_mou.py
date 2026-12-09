@@ -76,7 +76,7 @@ with sync_playwright() as p:
     # empty dastavej details added in the CRM don't count as a done dastavej; a date does
     a.click(f'[data-mkrec="dastavej|{q(f"bookingById[\'{bid}\'].plot")}|{cid}"]'); a.wait_for_timeout(1500)
     ok(en('Dastavej delivery date') and en('Date of dastavej') and en('Name on dastavej'), 'Add dastavej details opens the form with the three dastavej boxes')
-    a.click('[data-dlgclose] >> nth=0'); a.wait_for_timeout(200)
+    a.fill('#mk_client', 'Name Only Test'); a.click('[data-dlgok]'); a.wait_for_timeout(1500)  # saved with a name but no date
     ok(q(f"canLapse(clientById['{cid}'], bookingById['{bid}'])"), 'empty dastavej details do not block lapsing')
     pn = q(f"bookingById['{bid}'].plot")
     q(f"sendOps([{{op: 'patch', coll: 'dastavej', id: '{pn}', field: 'date', value: '2026-11-27'}}]).then(() => {{ setF('dastavej', D.dastavej['{pn}'], 'date', '2026-11-27'); render(); }})"); a.wait_for_timeout(800)
