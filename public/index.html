@@ -104,6 +104,18 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .chip{transition:background var(--ease),border-color var(--ease)}.chip:not(.on):hover{border-color:var(--ink3)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.small{padding:4px 10px;font-size:12.5px}
+/* client folder header: labelled facts in one row, and the plot switcher as one tab bar (owner, Dec 2026) */
+.cmeta{display:flex;flex-wrap:wrap;gap:10px 0;margin:6px 0 16px!important;color:var(--ink)}
+.cmeta .mi{display:flex;flex-direction:column;gap:2px;padding:0 20px;border-left:1px solid var(--line2);min-width:0}
+.cmeta .mi:first-child{padding-left:0;border-left:0}
+.cmeta .mi small{font-size:11.5px;color:var(--ink3);font-weight:500;letter-spacing:.02em}
+.cmeta .mi b{font-size:14px;font-weight:600;overflow-wrap:anywhere}.cmeta .mi b a{font-weight:600}
+.segbar{display:flex;align-items:center;gap:10px;margin:0 0 16px;flex-wrap:wrap}
+.segbar>small{font-size:12.5px;color:var(--ink3);font-weight:500}
+.segs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;background:var(--ghost);border-radius:11px}
+.seg{padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2);cursor:pointer;white-space:nowrap;transition:background var(--ease),color var(--ease)}
+.seg:hover{color:var(--ink);background:var(--ghost-h)}.seg.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow-sm)}
+@media (max-width:640px){.cmeta{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.cmeta .mi{padding:0;border:0}}
 .dmyw{position:relative;display:block;min-width:0}.dmyw>input{width:100%;padding-right:42px!important}
 .dmy-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;background:transparent;border-radius:8px;color:var(--ink3);cursor:pointer;display:flex;align-items:center;justify-content:center}
 .dmy-btn:hover{background:var(--ghost);color:var(--ink)}.dmy-btn .ico{width:18px;height:18px}
@@ -1584,10 +1596,10 @@ V.client = id => {
       {k: 'amount', label: 'Amount', type: 'money', get: p => p.virtual ? p.amount : signedAmt(p), cell: p => p.virtual ? inr(p.amount) : amtCell(p, ed('payments', p, 'amount', 'money', '', isRefundPay(p) ? '−' + inr(p.amount) : undefined))}], shownPays, {totals: ['amount'], totalIf: received, noun: 'payments'}).html : `<p class="muted">No payments linked to this ${sel !== 'all' ? 'plot' : 'client'}.</p>`;
   const vs = D.visits.filter(x => x.client === id); const vsr = visitSrs();
   return crumbs([['Files'], ['Clients', '#/clients'], [c.name]]) + `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>${ed('clients', c, 'name')} <span class="badge ${s[1]}" style="vertical-align:4px">${s[0]}</span></h1>
-<p class="sub" style="margin-bottom:10px">Sr. ${c.sr} · ${ed('clients', c, 'phone')}${plots.length ? ' · Plot ' + plots.map(esc).join(', ') : ''}${b0.by ? ' · Agent: ' + esc(b0.by) : ''}${vs.length ? ' · Site visit: ' + vs.map(x => `<a data-go="#/visit/${x.id}" style="cursor:pointer;color:var(--accent)" title="${esc(visitSrLabel(x, vsr))}">${fd(x.date)}</a>`).join(', ') : ''}</p></div>
+<div class="sub cmeta"><div class="mi"><small>Sr.</small><b>${c.sr}</b></div><div class="mi"><small>Phone</small><b>${ed('clients', c, 'phone')}</b></div>${plots.length ? `<div class="mi"><small>${plots.length > 1 ? 'Plots' : 'Plot'}</small><b>${plots.map(esc).join(', ')}</b></div>` : ''}${b0.by ? `<div class="mi"><small>Agent</small><b>${esc(b0.by)}</b></div>` : ''}${vs.length ? `<div class="mi"><small>Site visit</small><b>${vs.map(x => `<a data-go="#/visit/${x.id}" style="cursor:pointer;color:var(--accent)" title="${esc(visitSrLabel(x, vsr))}">${fd(x.date)}</a>`).join(', ')}</b></div>` : ''}</div></div>
   <div class="row" style="gap:8px">${canDelete() ? `<button class="btn danger" data-del="clients|${esc(id)}|#/clients">Delete folder</button>` : ''}<button class="btn" data-flow="hold" data-cid="${esc(id)}">+ Hold another plot</button></div></div>
   
-  ${multi ? `<div class="row" style="gap:6px;margin:0 0 12px;flex-wrap:wrap"><span class="muted" style="font-size:12.5px;margin-right:4px">Show plot</span>${plots.map(pn => `<span class="chip${sel === pn ? ' on' : ''}" data-cid="${esc(id)}" data-csel="${esc(pn)}">Plot ${esc(pn)}</span>`).join('')}<span class="chip${sel === 'all' ? ' on' : ''}" data-cid="${esc(id)}" data-csel="all">All plots</span></div>` : ''}
+  ${multi ? `<div class="segbar"><small>Showing</small><div class="segs" role="tablist"><span class="seg${sel === 'all' ? ' on' : ''}" role="tab" aria-selected="${sel === 'all'}" data-cid="${esc(id)}" data-csel="all">All plots</span>${plots.map(pn => `<span class="seg${sel === pn ? ' on' : ''}" role="tab" aria-selected="${sel === pn}" data-cid="${esc(id)}" data-csel="${esc(pn)}">Plot ${esc(pn)}</span>`).join('')}</div></div>` : ''}
   <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div class="stat"><small>Plot no.</small><div>${esc(H.no)}</div></div>
   <div class="stat"><small>Plot size</small><div>${H.size != null ? (Math.round(H.size * 100) / 100).toLocaleString('en-IN') + ' <span style="font-size:12px;color:var(--ink3)">sq yd</span>' : '—'}</div></div>
   <div class="stat"><small>Price per sq yd</small><div>${perYd != null ? inr(perYd) : '—'}</div></div>
