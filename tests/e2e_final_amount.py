@@ -11,8 +11,8 @@ with sync_playwright() as p:
     q = lambda js: pg.evaluate(E, js)
     pf = lambda cid: q(f"(c => clientPlots(c).map(pn => plotFinal(c, pn)))(clientById['{cid}'])")
     ok(pf('C115') == [1100000, 1100000], 'two plots in one old-sheet row share the price (C115: %s)' % pf('C115'))
-    ok(pf('C123') == [900000, 900000, 1100000, 1100000], 'no dastavej price → split by size (C123: %s)' % pf('C123'))
-    ok(pf('C107') == [1355602, 1355603], 'dastavej prices used when they add up (C107)')
+    ok(sorted(pf('C123')) == [900000, 900000, 1100000, 1100000], 'no dastavej price → split by size (C123: %s)' % pf('C123'))
+    ok(sorted(pf('C107')) == [1355602, 1355603], 'dastavej prices used when they add up (C107)')
     ok(pf('C85') == [1000000], 'final amount 0 → dastavej price (C85)')
     ok(q("clientFinal(clientById['C119'])") == 1200000, 'an active hold with a typed price has a final amount (C119)')
     bad = pg.evaluate("""async () => { const out = []; const w = () => new Promise(r => setTimeout(r, 20));

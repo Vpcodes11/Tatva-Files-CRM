@@ -704,7 +704,15 @@ const signedAmt = p => isRefundPay(p) ? -(p.amount || 0) : (p.amount || 0);
 const paidOf = list => list.filter(received).reduce((a, p) => a + signedAmt(p), 0);
 const clientPlots = c => { const own = c.plots.filter(p => D.plots[p] && plotOwner[p] === c.id);
   const held = c.bookings.map(id => bookingById[id]).filter(b => b && /hold/i.test(b.outcome || '') && D.plots[b.plot] && !own.includes(b.plot)).map(b => b.plot);
-  const r = [...new Set([...own, ...held])]; return r.length ? r : c.plots.filter(p => D.plots[p]); };
+  const r = [...new Set([...own, ...held])]; return byLatestHold(c, r.length ? r : c.plots.filter(p => D.plots[p])); };
+// a client's plots: the one put on hold most recently first, the oldest hold last (owner, Dec 2026). Hold date, else the
+// booking date, else the newest booking (highest Sr.); plots with no booking keep their place at the end.
+function byLatestHold(c, plots) {
+  const key = p => { const bs = c.bookings.map(id => bookingById[id]).filter(b => b && b.plot === p);
+    if (!bs.length) return ['', -1];
+    return bs.map(b => [String(b.holdDate || b.bookingDate || '').slice(0, 10), b.sr || 0]).sort((x, y) => y[0].localeCompare(x[0]) || y[1] - x[1])[0]; };
+  return plots.map((p, i) => [p, key(p), i]).sort((x, y) => y[1][0].localeCompare(x[1][0]) || y[1][1] - x[1][1] || x[2] - y[2]).map(x => x[0]);
+}
 const clientSize = c => { const a = clientPlots(c).map(p => D.plots[p].area).filter(x => x != null); return a.length ? Math.round(a.reduce((s, x) => s + x, 0) * 100) / 100 : null; };
 // Final amount — one rule for the Clients list and the folder (all plots and per plot).
 // Old sheet: plots bought together were often one row with the combined price, and the next row(s) (same client,
@@ -2225,7 +2233,8 @@ function linkPayDlg(pid) {
         .catch(e => { $('#dlg_err').textContent = e.message; return false; }).finally(() => { saving = false; });
     });
   const fill = () => { const c = clientById[$('#lp_c').value]; const pl = c ? clientPlots(c) : [];
-    const guess = pl.find(x => new RegExp('(^|\\D)' + x + '(\\D|$)').test(p.text || ''));
+    const at = x => { const m = new RegExp('(^|\\D)' + x + '(\\D|$)').exec(p.text || ''); return m ? m.index : Infinity; }; // the plot named first in the bank line
+    const guess = [...pl].sort((x, y) => at(x) - at(y)).find(x => at(x) < Infinity);
     $('#lp_p').innerHTML = '<option value="">Not for one plot</option>' + pl.map(x => `<option value="${esc(x)}"${x === guess || pl.length === 1 ? ' selected' : ''}>Plot ${esc(x)}</option>`).join(''); };
   $('#lp_c').addEventListener('change', fill);
   if (sug.length === 1) { $('#lp_c').value = sug[0].id; fill(); }
