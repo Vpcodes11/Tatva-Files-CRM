@@ -302,7 +302,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
   .dlg .db{overflow:auto;flex:1 1 auto;padding:14px 16px}.dlg .dh{padding:14px 16px 10px;flex:none}
   .dlg .df{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:var(--panel)}
   .dlg .df .btn{flex:1;justify-content:center;min-height:42px}
-  .dlg .dx{font-size:26px;padding:0 4px}
+  .dlg .dx{padding:0}
   /* 16px boxes: iPhones don't zoom in when a box is tapped */
   .dlg input,.dlg select,.dlg textarea,.search input,#login input,.pop input[type=search],.pop input[type=number]{font-size:16px}
   .dlg .chip{padding:8px 14px}
@@ -318,7 +318,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 .dlg{display:flex;flex-direction:column;overflow:hidden}.dlg .dh,.dlg .df,.dlg .grab{flex:none}.dlg .db{overflow:auto;flex:1 1 auto;min-height:0}
 .dlg .dh{border-bottom:none;padding:20px 22px 6px;align-items:center}
 .dlg .dh h3{font-size:19px;font-weight:700;letter-spacing:-.01em}.dlg .dh small{font-size:13px;color:var(--ink3);margin-top:2px}
-.dlg .dx{width:34px;height:34px;border-radius:50%;background:var(--ghost);color:var(--ink2);font-size:20px;display:grid;place-items:center;flex:none;transition:background .15s}
+.dlg .dx{width:34px;height:34px;border-radius:50%;background:var(--ghost);color:var(--ink2);padding:0;display:grid;place-items:center;flex:none;transition:background .15s}.dlg .dx svg{display:block}
 .dlg .dx:hover{background:var(--ghost-h)}
 .dlg .db{padding:14px 22px 18px;gap:16px}
 .dlg label{font-size:12.5px;font-weight:600;color:var(--ink2);gap:7px}
@@ -447,14 +447,18 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const inr = v => v == null || v === '' ? '—' : '₹' + Number(v).toLocaleString('en-IN', {maximumFractionDigits: 0});
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const isISO = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
-// Dates are shown as dd/mm/yyyy everywhere (owner, Dec 2026). Saved dates stay yyyy-mm-dd.
-const dmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+// Dates are shown as dd/mm/yy everywhere (owner, Dec 2026: "change the date system to dd/mm/yy"). Saved dates stay yyyy-mm-dd.
+const dmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : ''; };
 const dmyTime = iso => { const t = new Date(iso); if (isNaN(t)) return ''; const p = n => String(n).padStart(2, '0');
-  return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()}, ${t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit'})}`; };
-// follow-up stamps written in older remarks as "FU2 26/11/26" are shown as 26/11/2026
+  return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${String(t.getFullYear()).slice(2)}, ${t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit'})}`; };
+// follow-up stamps are saved as "FU2 26/11/2026" (older ones "26/11/26") and always shown as 26/11/26
 const fuYear = y => y.length === 2 ? '20' + y : y;
-const remarkDisp = t => String(t || '').replace(/(FU[1-4]\s+\d\d\/\d\d\/)(\d\d)(?![\d\/])/g, (x, a, y) => a + fuYear(y));
-const fd = v => { if (!v) return '—'; const d = dmy(v); return d && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `<span style="white-space:nowrap">${d}</span>` : esc(v); };
+// any date written inside text (notes, remarks, old typed dates, Edit history values) is shown as dd/mm/yy too — the
+// saved text is not changed: 30/06/2026 → 30/06/26, 2026-12-01 → 01/12/26
+const shortDates = t => String(t ?? '').replace(/(^|[^\d\/-])(\d{1,2}\/\d{1,2}\/)(?:19|20)(\d\d)(?![\d\/])/g, '$1$2$3')
+  .replace(/(^|[^\d\/-])(\d{4})-(\d\d)-(\d\d)(?![\d-])/g, (x, p, y, m, d) => `${p}${d}/${m}/${y.slice(2)}`);
+const remarkDisp = t => shortDates(t);
+const fd = v => { if (!v) return '—'; const d = dmy(v); return d && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `<span style="white-space:nowrap">${d}</span>` : esc(shortDates(v)); };
 const val = v => (v == null || v === '') ? '<span class="muted">—</span>' : esc(v);
 const ICON = {
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
@@ -644,13 +648,14 @@ const FU_RE = /^FU([1-4])(?:\s+(\d\d)\/(\d\d)\/(\d\d(?:\d\d)?))?\s*:\s*([\s\S]*)
 function remarkParts(r) {
   const out = {before: [], fus: [], after: []};
   String(r || '').split(' · ').map(x => x.trim()).filter(Boolean).forEach(x => { const m = FU_RE.exec(x);
-    if (m) out.fus.push({n: +m[1], date: m[2] ? `${m[2]}/${m[3]}/${fuYear(m[4])}` : null, text: m[5]}); else (out.fus.length ? out.after : out.before).push(x); });
+    if (m) out.fus.push({n: +m[1], date: m[2] ? `${m[2]}/${m[3]}/${fuYear(m[4]).slice(2)}` : null, text: m[5]}); else (out.fus.length ? out.after : out.before).push(x); });
   return out;
 }
 // The note written when the visit was registered (text before any FU) is tagged "Visit", so every remark has a tag.
 const VISIT_TAG = '<span class="fu f0">Visit</span> ';
 function remarkHtml(r, full) {
   if (!r) return '<span class="muted">—</span>';
+  r = shortDates(r); // dates typed inside the remark shown as dd/mm/yy
   const p = remarkParts(r); if (!p.fus.length) return full ? `<div class="rmk full"><div class="last">${VISIT_TAG}${esc(r)}</div></div>` : `<div class="rmk" title="${esc(r)}"><div class="last">${VISIT_TAG}${esc(r)}</div></div>`;
   if (!full) { const f = p.fus[p.fus.length - 1]; // list: only the latest follow-up; the visit page shows them all
     return `<div class="rmk" title="${esc(remarkDisp(r))}"><div class="last"><span class="fu f${f.n}">FU${f.n}</span> ${f.date ? `<span class="fu-d">${f.date}</span> ` : ''}${esc(f.text || '—')}</div></div>`; }
@@ -765,7 +770,7 @@ function latestRemarkHtml(v) {
   if (!r || r.visit === v) return remarkHtml(v.remark); // its own visit note / follow-up: shown as before
   const d = dmy(r.date);
   const tag = r.fu ? `<span class="fu f${r.fu}">FU${r.fu}</span>` : `<span class="fu f0">${esc(SHORT_KIND[r.kind] || r.kind)}</span>`;
-  return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + dmy(r.date) : '') + ': ' + remarkDisp(r.text))}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(r.text)}</div></div>`;
+  return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + dmy(r.date) : '') + ': ' + remarkDisp(r.text))}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(remarkDisp(r.text))}</div></div>`;
 }
 const clientDate = c => { const ds = c.bookings.map(id => bookingById[id]).flatMap(b => [b.holdDate, b.dpDate, b.bookingDate]).filter(d => d && /^\d{4}-\d\d-\d\d/.test(d)).sort(); return ds.length ? ds[ds.length - 1] : null; };
 // Booking money. Refund only applies to a lapsed hold. Down payment (DP) can come in several instalments: each one is a
@@ -955,7 +960,7 @@ function datesOk() {
   if (!bad) return true;
   bad.classList.add('bad'); try { bad.focus(); } catch (x) {}
   const lab = bad.closest('label'); const name = lab ? lab.childNodes[0].textContent.replace('*', '').trim() : 'Date';
-  const er = $('#dlg_err'); if (er) er.textContent = `${name}: "${NATIVE_VAL.get.call(bad).trim()}" is not a real date. Type it as dd/mm/yyyy, e.g. 30/06/2026.`;
+  const er = $('#dlg_err'); if (er) er.textContent = `${name}: "${NATIVE_VAL.get.call(bad).trim()}" is not a real date. Type it as dd/mm/yy, e.g. 30/06/26.`;
   return false;
 }
 const closeDlg = () => { $('#dlg').innerHTML = ''; dlgSave = null; const f = dlgReturn; dlgReturn = null; if (f && f.isConnected) try { f.focus({preventScroll: true}); } catch (x) {} };
@@ -972,7 +977,7 @@ function amtHint(t) {
 document.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('amt')) amtHint(e.target); });
 const openDlg = (title, subtitle, body, saveLabel, onSave, wide) => {
   if (!$('#dlg').firstChild) dlgReturn = document.activeElement;
-  $('#dlg').innerHTML = `<div class="dbg" data-dlgbg><div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="dlg_title"><i class="grab"></i><div class="dh"><div><h3 id="dlg_title">${title}</h3>${subtitle ? `<small>${subtitle}</small>` : ''}</div><button class="dx" data-dlgclose aria-label="Close">×</button></div>
+  $('#dlg').innerHTML = `<div class="dbg" data-dlgbg><div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="dlg_title"><i class="grab"></i><div class="dh"><div><h3 id="dlg_title">${title}</h3>${subtitle ? `<small>${subtitle}</small>` : ''}</div><button class="dx" data-dlgclose aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="db">${body}<div class="err" id="dlg_err"></div></div><div class="df"><button class="btn ghost" data-dlgclose>Cancel</button><button class="btn primary" data-dlgok>${saveLabel}</button></div></div></div>`;
   dlgSave = onSave; document.querySelectorAll('#dlg .amt').forEach(amtHint); document.querySelectorAll('#dlg select[data-mode]').forEach(renderDet); prettyForm($('#dlg')); const f = $('#dlg').querySelector('input,select,textarea'); if (f) { f.focus(); if (f.select && f.type !== 'date') try { f.select(); } catch (x) {} }
 };
@@ -1111,7 +1116,7 @@ const nounFor = (n, noun) => n !== 1 ? noun : noun.replace(/entries$/, 'entry').
 const CF = {};          // per table: {f: {col: {vals:Set|null, min, max}}, sort: {col, dir}, limit}
 const TABLES = {};      // per table: {cols, rows} for the filter popover
 const BLANK = '(Blanks)';
-const monthLabel = d => isISO(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : (d ? 'Date not clear' : BLANK);
+const monthLabel = d => isISO(d) ? `${d.slice(5, 7)}/${d.slice(2, 4)}` : (d ? 'Date not clear' : BLANK);
 function valuesOf(c, r) {
   if (c.multi) { const a = c.multi(r).filter(x => x != null && x !== ''); return a.length ? a.map(String) : [BLANK]; }
   const v = c.get(r);
@@ -1172,7 +1177,7 @@ function openPop(btn) {
   let vals = [...counts.keys()];
   const rank = v => v === BLANK ? 2 : v === 'Date not clear' ? 1 : 0;
   if (c.order) vals.sort((a, b) => (c.order.indexOf(a) + 1 || 99) - (c.order.indexOf(b) + 1 || 99));
-  else if (c.type === 'date') vals.sort((a, b) => rank(a) - rank(b) || (b.slice(-4) + b.slice(0, 2)).localeCompare(a.slice(-4) + a.slice(0, 2)));
+  else if (c.type === 'date') vals.sort((a, b) => rank(a) - rank(b) || (b.slice(-2) + b.slice(0, 2)).localeCompare(a.slice(-2) + a.slice(0, 2)));
   else if (c.type === 'num' || c.type === 'money') vals.sort((a, b) => rank(a) - rank(b) || Number(a) - Number(b));
   else vals.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', {numeric: true, sensitivity: 'base'}));
   const cur = st.f[ck] || {};
@@ -1985,7 +1990,7 @@ V.history = () => {
   const E = store.edits.map((e, i) => ({...e, i, sr: i + 1}));
   const t = tbl('history', [{k: 'sr', label: 'Sr.', type: 'num', get: e => e.sr}, {k: 'at', label: 'When', type: 'date', get: e => e.at.slice(0, 10), cell: e => `<span style="white-space:nowrap">${dmyTime(e.at)}</span>`},
     {k: 'user', label: 'By', get: e => e.user, cell: e => `${esc(e.user || '')} <span class="muted">· ${esc(e.role || '')}</span>`}, {k: 'label', label: 'Record', get: e => e.label}, {k: 'field', label: 'Field', get: e => FIELD_LABEL(e.field)},
-    {k: 'old', label: 'From', get: e => e.old == null ? null : String(e.old)}, {k: 'new', label: 'To', get: e => e.new == null ? null : String(e.new), cell: e => `<b>${val(e.new)}</b>`},
+    {k: 'old', label: 'From', get: e => e.old == null ? null : String(e.old), cell: e => val(e.old == null ? null : shortDates(e.old))}, {k: 'new', label: 'To', get: e => e.new == null ? null : String(e.new), cell: e => `<b>${val(e.new == null ? null : shortDates(e.new))}</b>`},
     {k: 'act', label: '', nofilter: true, get: () => null, cell: e => (e.coll === 'visits' && /^(fu\d|extra|followups)/.test(e.field)) ? '<span class="muted">field removed</span>' : e.undoOf ? '<span class="muted">undo</span>' : e.undone ? '<span class="muted">undone</span>' : !canUndo(e) ? '<span class="muted" title="An Admin can undo Agents\' changes and their own">—</span>' : `<button class="btn small" data-undo="${e.i}">Undo</button>`}], E, {noun: 'changes', order: (a, b) => b.sr - a.sr});
   const FL = {hold: 'Hold taken', book: 'Plot booked', pay: 'Payment added', lapse: 'Hold lapsed', visit: 'Site visit added', expense: 'Expense added', delete: 'Deleted'};
   const steps = store.flows.length ? `<h2 style="font-size:15px;margin:22px 0 8px">Holds, bookings and payments</h2><div class="card" style="padding:6px 14px">${[...store.flows].reverse().map(f => { const c = clientById[f.cid]; const b = f.bid && bookingById[f.bid]; return `<div style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px"><b>${FL[f.type] || esc(f.what || f.type)}</b> · ${f.type === 'visit' ? esc(f.name || '') : f.type === 'expense' ? esc(f.particulars || '') : f.type === 'add' || f.type === 'delete' ? esc(f.label || '') + (f.type === 'add' && clientById[f.cid] ? ' · ' : '') : ''}${c ? `<a data-go="#/client/${c.id}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : ''}${b || f.plot ? ' · plot ' + esc((b && b.plot) || f.plot) : ''}${f.amount ? ' · ' + inr(f.amount) : ''}${f.final ? ' · final ' + inr(f.final) : ''} <span class="muted">· ${esc(f.user || '')} (${esc(f.role)}) · ${dmyTime(f.at)}</span></div>`; }).join('')}</div>` : '';
@@ -2043,7 +2048,7 @@ function makeXlsx(sheets) {
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xmlEsc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${sheets.map((s, i) => s.head.length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xmlEsc(names[i]).replace(/'/g, "''")}'!$A$1:$${colName(s.head.length - 1)}$${s.rows.length + 1}</definedName></definedNames>` : '').join('').replace(/<\/definedNames><definedNames>/g, '')}</workbook>`],
     ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1EBE2"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yy"/><numFmt numFmtId="165" formatCode="#,##,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1EBE2"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
     ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)])
   ];
   return zipFiles(files.map(([name, xml]) => ({name, data: enc.encode(xml)})));
@@ -2475,19 +2480,19 @@ document.addEventListener('click', e => {
   const ue = t.closest('[data-uedit]'); if (ue) { userDlg(USERS.find(u => u.id === +ue.dataset.uedit)); return; }
   const go = t.closest('[data-go]'); if (go) { location.hash = go.dataset.go; $('#results').hidden = true; }
 });
-// Date boxes show dd/mm/yyyy on every device (owner, Dec 2026; a browser set to US English would show mm/dd/yyyy).
+// Date boxes show dd/mm/yy on every device (owner, Dec 2026; a browser set to US English would show mm/dd/yyyy).
 // Each <input type="date"> becomes a text box: typed as dd/mm/yyyy (slashes added while typing), a calendar button
 // opens the normal date picker, and the box's .value still reads and takes yyyy-mm-dd, so every form works unchanged.
 // A date that doesn't exist (31/02/2026) reads as empty and the box is marked red.
 const NATIVE_VAL = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
 const isoFromDmy = t => { t = String(t || '').trim(); if (!t) return ''; if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
-  const m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(t); if (!m) return null;
-  const d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
+  const m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/.exec(t); if (!m) return null; // dd/mm/yy (20yy) or dd/mm/yyyy
+  const d = +m[1], mo = +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null; };
 function upgradeDateBox(el) {
   if (el.dataset.dmy) return; el.dataset.dmy = '1';
   const start = NATIVE_VAL.get.call(el);
-  el.type = 'text'; el.inputMode = 'numeric'; el.placeholder = 'dd/mm/yyyy'; el.maxLength = 10; el.autocomplete = 'off';
+  el.type = 'text'; el.inputMode = 'numeric'; el.placeholder = 'dd/mm/yy'; el.maxLength = 10; el.autocomplete = 'off';
   Object.defineProperty(el, 'value', {configurable: true,
     get() { const r = isoFromDmy(NATIVE_VAL.get.call(this)); return r == null ? '' : r; },
     set(v) { NATIVE_VAL.set.call(this, dmy(v) || String(v || '')); this.classList.remove('bad'); }});

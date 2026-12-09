@@ -13,7 +13,7 @@ with sync_playwright() as p:
     r = 'Broker client · FU1 21/07/26: Call Not Received · FU2 14/09/26: Call Not Received · FU3: CNR · 3 Calls But Not Received'
     parts = q(f"remarkParts({r!r})")
     ok(parts['before'] == ['Broker client'] and [f['n'] for f in parts['fus']] == [1, 2, 3] and parts['after'] == ['3 Calls But Not Received'], 'remark split into note, FU1–FU3 and closing note')
-    ok([f['date'] for f in parts['fus']] == ['21/07/2026', '14/09/2026', None] and parts['fus'][2]['text'] == 'CNR', 'follow-up dates and notes read correctly: %s' % parts['fus'])
+    ok([f['date'] for f in parts['fus']] == ['21/07/26', '14/09/26', None] and parts['fus'][2]['text'] == 'CNR', 'follow-up dates and notes read correctly: %s' % parts['fus'])
     ok(q("remarkParts('came with family, liked corner plots').fus.length") == 0, 'a plain remark has no follow-ups')
 
     # list: only the latest follow-up, full text on hover
@@ -30,7 +30,7 @@ with sync_playwright() as p:
     # visit page: full lines, with who does FU3 / FU4
     go(f'#/visit/{vid}')
     lines = q("[...document.querySelectorAll('#view .rmk.full > div')].map(d => d.innerText.replace(/\\s+/g, ' ').trim())")
-    ok(lines == ['FU1 21/07/2026 Call Not Received', 'FU2 14/09/2026 Call Not Received', 'FU3 CNR (Sahil Bhai)', '3 Calls But Not Received'], 'visit page lists each follow-up: %s' % lines)
+    ok(lines == ['FU1 21/07/26 Call Not Received', 'FU2 14/09/26 Call Not Received', 'FU3 CNR (Sahil Bhai)', '3 Calls But Not Received'], 'visit page lists each follow-up: %s' % lines)
 
     # editing still works on the plain text, and a new FU line appears straight away
     a.click('.card h2 .pen'); a.wait_for_timeout(200)
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     a.fill('.dlg textarea', raw + ' · FU4 25/11/26: Pratik Sir called, visiting Sunday'); a.click('[data-dlgok]'); a.wait_for_timeout(1000)
     a.reload(); a.wait_for_selector('#nav a'); go(f'#/visit/{vid}')
     last = q("[...document.querySelectorAll('#view .rmk.full > div')].map(d => d.innerText.replace(/\\s+/g, ' ').trim())")
-    ok('FU4 25/11/2026 Pratik Sir called, visiting Sunday (Pratik Sir)' in last and q(f"IDX.visits['{vid}'].remark").endswith('visiting Sunday'), 'a typed FU4 line is saved and shown as a follow-up')
+    ok('FU4 25/11/26 Pratik Sir called, visiting Sunday (Pratik Sir)' in last and q(f"IDX.visits['{vid}'].remark").endswith('visiting Sunday'), 'a typed FU4 line is saved and shown as a follow-up')
 
     # a visit with a plain remark still shows the text
     pv = q("D.visits.find(v => v.remark && !/FU\\d/.test(v.remark)).id"); go(f'#/visit/{pv}')
