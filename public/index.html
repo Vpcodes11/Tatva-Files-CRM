@@ -600,9 +600,15 @@ const clientLapsed = c => !!c && clientStatus(c)[0] === 'Lapsed';
 // Site visits: the Follow up tab and the Lapsed tab each have their own Sr. series (1, 2, 3 … oldest first),
 // worked out from the current statuses, so a visit gets a new number when it moves to the other tab.
 const isLapsedVisit = v => vStatus(v)[0] === 'Lapsed';
+// Site visits are kept in visit-date order (owner, Dec 2026): newest date at the top of the list, and a visit added
+// later with an older date goes into its place by date. Same date → the order they were entered. No date → oldest.
+// Old-sheet dates typed oddly ("31/06/2026", "02-09/05/2026") sort by their day/month/year, not as text.
+const visitDateKey = d => { d = String(d || '').trim(); if (/^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
+  const m = d.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+const byVisitDate = (a, b) => visitDateKey(a.date).localeCompare(visitDateKey(b.date)) || (a.sr || 0) - (b.sr || 0);
 function visitSrs() {
   const m = new Map(), n = [0, 0];
-  [...D.visits].sort((a, b) => (a.sr || 0) - (b.sr || 0)).forEach(v => { const k = isLapsedVisit(v) ? 1 : 0; m.set(v.id, ++n[k]); });
+  [...D.visits].sort(byVisitDate).forEach(v => { const k = isLapsedVisit(v) ? 1 : 0; m.set(v.id, ++n[k]); });
   return m;
 }
 const visitSrLabel = (v, m = visitSrs()) => 'Sr. ' + (m.get(v.id) || '—') + (isLapsedVisit(v) ? ' in the Lapsed list' : ' in the Site visits list');
@@ -1172,11 +1178,11 @@ V.visits = () => {
   const head = crumbs([['Files'], ['Site visits']]) + `<div class="row" style="justify-content:space-between"><h1>Site visits</h1><button class="btn primary" data-addvisit>+ Add visit</button></div>
   <p class="sub">Every visitor is registered here first. Use the ${FUNNEL} button in any column header to sort or filter, as in Google Sheets. A visit linked to a client folder takes its status from the folder.</p>${tabs}`;
   if (listView.visitsLapsed && !EXPORT_ALL) {
-    const lt = tbl('visits-lapsed', cols, lapsedVisits, {rowGo: v => '#/visit/' + v.id, limit: 200, noun: 'lapsed visits', title: 'Lapsed visits', order: (a, b) => b.sr - a.sr});
+    const lt = tbl('visits-lapsed', cols, lapsedVisits, {rowGo: v => '#/visit/' + v.id, limit: 200, noun: 'lapsed visits', title: 'Lapsed visits', order: (a, b) => byVisitDate(b, a)});
     return head + lt.html;
   }
   const rows = EXPORT_ALL ? D.visits : D.visits.filter(v => !isLapsedVisit(v));
-  const t = tbl('visits', cols, rows, {rowGo: v => '#/visit/' + v.id, limit: 200, noun: 'visits', title: 'Site visits', order: (a, b) => b.sr - a.sr});
+  const t = tbl('visits', cols, rows, {rowGo: v => '#/visit/' + v.id, limit: 200, noun: 'visits', title: 'Site visits', order: (a, b) => byVisitDate(b, a)});
   return head + t.html;
 };
 // "+ FU" in the Site visits list / "+ Add follow-up" on the visit page.
