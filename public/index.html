@@ -338,7 +338,7 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 .dlg .df .btn{min-height:46px;padding:0 22px;border-radius:12px;font-size:14.5px;font-weight:650;display:inline-flex;align-items:center;justify-content:center}
 .dlg .df .btn.ghost{background:var(--ghost);border-color:transparent;color:var(--ink2)}.dlg .df .btn.ghost:hover{background:var(--ghost-h)}
 .dlg .df .btn.primary{box-shadow:0 6px 16px rgba(138,90,43,.28)}.dlg .df .btn.primary:hover{filter:brightness(1.08)}
-.dlg .df .btn.primary.danger{box-shadow:var(--shadow-sm)}
+.dlg .df .btn.primary.danger{box-shadow:var(--shadow-sm);transition:none} /* red at once when the confirm box opens, no brown flash */
 .dlg .err:empty{display:none}
 .dlg .err{background:var(--lapsed-bg);border-radius:10px;padding:9px 12px;margin:0;font-weight:550}
 @media (max-width:640px){

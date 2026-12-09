@@ -32,9 +32,9 @@ async function ensureSchema(env) {
   await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
   // users.must_change (Dec 2026): 1 = the user must set their own password at the next sign-in
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* already there */ }
-  await env.DB.prepare('ALTER TABLE trash ADD COLUMN remark TEXT').run().catch(e => {
-    if (!String(e.message).includes('duplicate column name: remark')) throw e;
-  });
+  // trash.remark (Dec 2026): the reason given for a deletion. Added only if missing, so a restart never fails on it.
+  const trashCols = (await env.DB.prepare('PRAGMA table_info(trash)').all()).results.map(c => c.name);
+  if (!trashCols.includes('remark')) await env.DB.prepare('ALTER TABLE trash ADD COLUMN remark TEXT').run();
   await migrateVisitRemarks(env);
   await migrateBookingAmounts(env);
   await migrateConvertedToBooked(env);
