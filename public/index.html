@@ -820,7 +820,12 @@ function typedDpExtra(c, b) {
   if (!b || !b.dpAmount || (isLapsedBooking(b) && !b.lapsedOn)) return 0; // old lapsed holds: not counted; lapsed with the Lapse form: counted (its refund is a payment)
   const mine = new Set(clientPlots(c)); if (b.plot) mine.add(b.plot);
   const other = clientPayments(c.id).filter(p => received(p) && !p.dpOf && !isRefundPay(p) && !/^(hold|booking) amount/i.test(p.text || ''));
-  const covered = b.plot ? other.reduce((a, p) => a + payShare(p, b.plot, mine, true), 0) : paidOf(other);
+  // plots bought together (old sheet: one row with the combined price + DP, the next row(s) empty, finalGroup): the DP typed
+  // on the first row is for the whole group, so the bank lines of every plot of the group count against it (QA BUG-011:
+  // Mahendra Chhansiya 270 + 271 — ₹22,00,000 DP for both plots was compared with plot 270's half and counted twice)
+  const grp = isConvertedBooking(b) ? finalGroup(c, b).map(x => x.plot).filter(Boolean) : [];
+  const gplots = grp.length > 1 && grp[0] === b.plot ? grp : (b.plot ? [b.plot] : []);
+  const covered = gplots.length ? other.reduce((a, p) => a + gplots.reduce((s, pl) => s + payShare(p, pl, mine, true), 0), 0) : paidOf(other);
   return Math.max(0, Math.round(b.dpAmount - covered));
 }
 function clientPaid(c, pn) {
@@ -942,6 +947,17 @@ function addPencils(root) {
     if (src) head.insertBefore(b, src); else head.appendChild(b);
   });
 }
+// a visit counts as Booked only through its client folder (a booked plot), never by hand
+const visitHasBooking = v => !!(v && v.client && clientById[v.client] && clientStatus(clientById[v.client])[0] === 'Booked');
+// QA BUG-013: a date that doesn't exist (31/06/2026) must never be saved as an empty date — the form refuses to save
+function datesOk() {
+  const bad = [...document.querySelectorAll('#dlg input[data-dmy]')].find(el => !el.disabled && NATIVE_VAL.get.call(el).trim() && !el.value);
+  if (!bad) return true;
+  bad.classList.add('bad'); try { bad.focus(); } catch (x) {}
+  const lab = bad.closest('label'); const name = lab ? lab.childNodes[0].textContent.replace('*', '').trim() : 'Date';
+  const er = $('#dlg_err'); if (er) er.textContent = `${name}: "${NATIVE_VAL.get.call(bad).trim()}" is not a real date. Type it as dd/mm/yyyy, e.g. 30/06/2026.`;
+  return false;
+}
 const closeDlg = () => { $('#dlg').innerHTML = ''; dlgSave = null; const f = dlgReturn; dlgReturn = null; if (f && f.isConnected) try { f.focus({preventScroll: true}); } catch (x) {} };
 let dlgReturn = null, dlgDownOnBg = false; // focus goes back where it was; the form only closes on a click that started on the dim background
 document.addEventListener('mousedown', e => { dlgDownOnBg = !!(e.target.matches && e.target.matches('[data-dlgbg]')); }, true);
@@ -965,7 +981,7 @@ document.addEventListener('click', e => {
   if ($('#dlg').firstChild) {
     if (t.closest('[data-dlgclose]') || (t.matches('[data-dlgbg]') && dlgDownOnBg)) { e.stopPropagation(); closeDlg(); return; }
     if (t.matches('[data-dlgbg]')) { e.stopPropagation(); return; }
-    if (t.closest('[data-dlgok]')) { e.stopPropagation(); if (dlgSave) dlgSave(); return; }
+    if (t.closest('[data-dlgok]')) { e.stopPropagation(); if (dlgSave && datesOk()) dlgSave(); return; }
     const na = t.closest('[data-newag]'); if (na) { e.stopPropagation(); addAgentChip(na.parentNode.querySelector('[data-newag-in]')); return; }
     const chip = t.closest('[data-chip]'); if (chip) { e.stopPropagation(); if (chip.parentNode.hasAttribute('data-multi')) chip.classList.toggle('on'); else chip.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === chip)); if (chip.parentNode.dataset.group === 'deal') dealFields(); chip.parentNode.dispatchEvent(new Event('change', {bubbles: true})); return; }
     const dg = t.closest('.dlg [data-go]'); if (dg) { e.stopPropagation(); closeDlg(); location.hash = dg.dataset.go; return; }
@@ -1020,6 +1036,15 @@ document.addEventListener('click', e => {
     });
     detGroups(fields).forEach(({mf, dets}) => { const keep = detailsFor($('#' + mf.nm).value).map(d => d[0]);
       dets.filter(x => !keep.includes(x.f) && getF(x.coll, x.o, x.f)).forEach(x => { const c = changes.find(c => c.x === x); if (c) c.nv = null; else changes.push({x, nv: null}); }); });
+    // boxes that must not be emptied (QA BUG-014: a visit's agent; also its date and name, as in the Add visit form)
+    const MUST = {visits: {by: 'Choose at least one agent.', date: 'Enter the visit date.', name: 'Enter the visitor name.'}};
+    const empty = changes.find(({x, nv}) => (MUST[x.coll] || {})[x.f] && (nv == null || nv === ''));
+    if (empty) { $('#dlg_err').textContent = MUST[empty.x.coll][empty.x.f]; return; }
+    const POS = {incentives: {size: 'Plot size', sellAmount: 'Sold-at amount', slab: 'Slab'}, plots: {area: 'Plot size'}, bookings: {finalAmount: 'Final amount'}};
+    const neg = changes.find(({x, nv}) => (POS[x.coll] || {})[x.f] && nv != null && !(Number(nv) > 0));
+    if (neg) { $('#dlg_err').textContent = POS[neg.x.coll][neg.x.f] + ' must be a number greater than zero.'; return; }
+    const badBook = changes.find(({x, nv}) => x.coll === 'visits' && x.f === 'status' && nv === 'Booked' && !visitHasBooking(x.o));
+    if (badBook) { $('#dlg_err').textContent = 'A visit becomes Booked only when its plot is booked: use "Take hold", then "Booked" in the client folder.'; return; }
     if (!changes.length) { closeDlg(); return; }
     const ops = [], copies = {};
     changes.forEach(({x, nv}) => { ops.push({op: 'patch', coll: x.coll, id: x.id, field: x.f, value: nv, label: describe(x.coll, x.o)});
@@ -1054,7 +1079,7 @@ document.addEventListener('keydown', e => {
     if (fs.length && (e.shiftKey ? document.activeElement === fs[0] : document.activeElement === fs[fs.length - 1])) { e.preventDefault(); (e.shiftKey ? fs[fs.length - 1] : fs[0]).focus(); }
     else if (fs.length && !$('#dlg').contains(document.activeElement)) { e.preventDefault(); fs[0].focus(); } return; }
   if (e.key === 'Enter' && e.target.matches && e.target.matches('button,[tabindex]')) return; // Enter on Cancel / a chip / a tile = that button, not Save
-  if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.closest && e.target.closest('.dlg')) { e.preventDefault(); if (dlgSave) dlgSave(); }
+  if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.closest && e.target.closest('.dlg')) { e.preventDefault(); if (dlgSave && datesOk()) dlgSave(); }
 }, true);
 document.addEventListener('input', e => { if (e.target.id === 'nv_phone') visitDupHint(); });
 function describe(coll, o) {
@@ -1595,13 +1620,20 @@ V.client = id => {
     <div class="pcols"><div>${hb}</div><div>${mou}${rl}</div></div>
     ${r ? `<div class="psub">Registry and maintenance</div>${kv([['Vakil fee', ed('registry', r, 'vakilAmount', 'money')], ['Vakil date', ed('registry', r, 'vakilDate', 'date')], ['Maintenance deposit', ed('registry', r, 'maintenanceAmount', 'money')], ['Deposit date', ed('registry', r, 'maintenanceDate', 'date')], ['Maintenance cheque', b ? ed('bookings', b, 'maintenanceCheque') : '—']])}` : b && isConvertedBooking(b) && owned.includes(p) ? `<div class="psub">Registry and maintenance</div><button class="btn small" data-mkrec="registry|${esc(p)}|${esc(id)}">+ Add registry &amp; maintenance</button>` : ''}
     ${b && (b.paymentRemarks || b.dastavejRemarks) ? `<div class="psub" style="margin-top:12px">Notes from the old sheet</div>${kv([...(b.paymentRemarks ? [['Payment remarks', ed('bookings', b, 'paymentRemarks')]] : []), ...(b.dastavejRemarks ? [['Dastavej remarks', ed('bookings', b, 'dastavejRemarks')]] : [])])}` : ''}</div>`; };
+  // one plot shown: a payment for several plots counts only its share here (as in Paid till now). Then the table shows the
+  // full payment AND the part for this plot, and totals the part, so the total = Paid till now (QA BUG-012)
+  const shareOf = p => p.virtual ? p.amount : sel === 'all' ? signedAmt(p) : payShare(p, sel, mine, false);
+  const split = sel !== 'all' && shownPays.some(p => !p.virtual && Math.round(shareOf(p)) !== Math.round(signedAmt(p)));
   const payT = shownPays.length ? tbl('pay-' + c.id + '-' + sel, [
       {k: 'sr', label: 'Sr.', type: 'num', get: p => p.sr}, {k: 'date', label: 'Date', type: 'date', get: p => p.date, cell: p => p.virtual ? fd(p.date) : ed('payments', p, 'date', 'date')},
       {k: 'text', label: 'Entry', get: p => p.text, cell: p => p.virtual ? `<i>${esc(p.text)}</i>` : ed('payments', p, 'text')}, {k: 'mode', label: 'Mode', get: p => normMode(p.mode), cell: p => p.virtual ? val(normMode(p.mode)) : ed('payments', p, 'mode', 'select', 'payMode', val(normMode(p.mode))) + `<span hidden data-own-label>${DETAIL_FIELDS.map(f => ed('payments', p, f)).join('')}</span>`},
       {k: 'det', label: 'Details', nofilter: true, get: p => detailText(p, p.mode) || null, cell: p => `<span class="muted" style="font-size:12.5px">${val(detailText(p, p.mode) || null)}</span>`},
       {k: 'status', label: 'Status', get: p => p.status, cell: p => p.virtual ? '<span class="badge b-hold" title="Typed on the booking (DP row above), not a separate payment entry">From booking</span>' : ed('payments', p, 'status', 'select', 'payStatus', payBadge(p))},
       {k: 'note', label: 'Note', get: p => p.note, cell: p => p.virtual ? `<span class="muted">${esc(p.note)}</span>` : ed('payments', p, 'note')},
-      {k: 'amount', label: 'Amount', type: 'money', get: p => p.virtual ? p.amount : signedAmt(p), cell: p => p.virtual ? inr(p.amount) : amtCell(p, ed('payments', p, 'amount', 'money', '', isRefundPay(p) ? '−' + inr(p.amount) : undefined))}], shownPays, {totals: ['amount'], totalIf: received, noun: 'payments'}).html : `<p class="muted">No payments linked to this ${sel !== 'all' ? 'plot' : 'client'}.</p>`;
+      {k: 'amount', label: 'Amount', type: 'money', get: p => p.virtual ? p.amount : signedAmt(p), cell: p => p.virtual ? inr(p.amount) : amtCell(p, ed('payments', p, 'amount', 'money', '', isRefundPay(p) ? '−' + inr(p.amount) : undefined))},
+      ...(split ? [{k: 'share', label: 'For plot ' + sel, type: 'money', get: p => shareOf(p), cell: p => { const v = Math.round(shareOf(p)), full = Math.round(p.virtual ? p.amount : signedAmt(p));
+        const sh = (p.plots || []).filter(x => mine.has(x)); return amtCell(p, `<b>${v < 0 ? '−' + inr(-v) : inr(v)}</b>${v !== full && sh.length > 1 ? `<div class="muted" style="font-size:11.5px;font-weight:400">shared by plots ${esc(sh.join(', '))}</div>` : ''}`); }}] : [])
+      ].map(col => split && col.k === 'amount' ? {...col, label: 'Full payment'} : col), shownPays, {totals: [split ? 'share' : 'amount'], totalIf: received, noun: 'payments'}).html : `<p class="muted">No payments linked to this ${sel !== 'all' ? 'plot' : 'client'}.</p>`;
   const vs = D.visits.filter(x => x.client === id); const vsr = visitSrs();
   return crumbs([['Files'], ['Clients', '#/clients'], [c.name]]) + `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>${ed('clients', c, 'name')} <span class="badge ${s[1]}" style="vertical-align:4px">${s[0]}</span></h1>
 <div class="sub cmeta"><div class="mi"><small>Sr.</small><b>${c.sr}</b></div><div class="mi"><small>Phone</small><b>${ed('clients', c, 'phone')}</b></div>${plots.length ? `<div class="mi"><small>${plots.length > 1 ? 'Plots' : 'Plot'}</small><b>${plots.map(esc).join(', ')}</b></div>` : ''}${b0.by ? `<div class="mi"><small>Agent</small><b>${esc(b0.by)}</b></div>` : ''}${vs.length ? `<div class="mi"><small>Site visit</small><b>${vs.map(x => `<a data-go="#/visit/${x.id}" style="cursor:pointer;color:var(--accent)" title="${esc(visitSrLabel(x, vsr))}">${fd(x.date)}</a>`).join(', ')}</b></div>` : ''}</div></div>
@@ -1846,23 +1878,38 @@ const incFinal = x => { const r = incRawRate(x); return x.slab != null && r && x
 // incentive columns of the booking list, shown under "By agent").
 const incFrom = () => D.incentives.map(x => x.bookingDate).filter(Boolean).sort()[0] || '';
 const incMissing = () => { const from = incFrom(); return D.bookings.filter(b => isConvertedBooking(b) && b.plot && String(b.bookingDate || b.holdDate || '') >= from && !D.incentives.some(x => String(x.plot) === String(b.plot)) && !/pratik/i.test(b.by || '')); };
+// QA BUG-015/016: one clear message per box — never a negative or zero size, never "Choose a booking" for another problem
+function incProblem(v, saving) {
+  const n = t => { t = String(t ?? '').trim(); return t === '' ? null : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
+  const size = n(v.size), sell = n(v.sell), slab = n(v.slab), adv = n(v.adv);
+  if (size == null) return 'Enter the plot size (sq yd).';
+  if (Number.isNaN(size) || size <= 0) return 'Plot size must be a number greater than zero.';
+  if (sell == null) return 'Enter the sold-at amount.';
+  if (Number.isNaN(sell) || sell <= 0) return 'Sold-at amount must be greater than zero.';
+  if (slab == null) return saving ? 'Enter the slab amount.' : null;
+  if (Number.isNaN(slab) || slab <= 0) return 'Slab amount must be greater than zero.';
+  if (adv != null && (Number.isNaN(adv) || adv < 0)) return 'Advance cannot be below zero.';
+  return null;
+}
 function incentiveDlg() {
   const bks = incMissing().sort((a, b) => String(b.bookingDate || b.holdDate || '').localeCompare(String(a.bookingDate || a.holdDate || '')));
   openDlg('Add incentive', 'Pick the booking. Agent, client, plot, size and price are filled in from it; Final is worked out as in the sheet.', `
     <label>Booking *<select id="ni_bk"><option value="">Choose a booked plot</option>${bks.map(b => `<option value="${esc(b.id)}">Plot ${esc(b.plot)} · ${esc(b.client || '')} · ${esc(b.by || 'no agent')}${b.bookingDate ? ' · ' + esc(b.bookingDate) : ''}</option>`).join('')}</select></label>
     <div class="g2"><label>Agent *<select id="ni_by"><option value="">—</option>${OPTS.incAgents.map(a => `<option>${esc(a)}</option>`).join('')}</select></label><label>Type<select id="ni_type">${OPTS.incType.map(x => `<option>${x}</option>`).join('')}</select></label>
-    <label>Size (sq yd)<input id="ni_size" type="number" step="any"></label><label>Sold at (₹)<input id="ni_sell" ${AMT_ATTR}></label>
+    <label>Size (sq yd) *<input id="ni_size" type="text" inputmode="decimal" autocomplete="off"></label><label>Sold at (₹) *<input id="ni_sell" ${AMT_ATTR}></label>
     <label>Slab (₹) *<input id="ni_slab" ${AMT_ATTR} placeholder="e.g. 30000"></label><label>Advance already given (₹)<input id="ni_adv" ${AMT_ATTR}></label></div>
     <div id="ni_sum" class="note" style="margin:0"></div>`, 'Save incentive', () => {
     const b = bookingById[$('#ni_bk').value]; const err = m => { $('#dlg_err').textContent = m; }; const nv = i => $(i).value === '' ? null : Number($(i).value);
-    if (!b) return err('Choose the booking.'); if (!$('#ni_by').value) return err('Choose the agent.'); if (nv('#ni_slab') == null) return err('Enter the slab amount.');
+    if (!b) return err('Choose the booking.'); if (!$('#ni_by').value) return err('Choose the agent.');
+    const bad = incProblem({size: $('#ni_size').value, sell: $('#ni_sell').value, slab: $('#ni_slab').value, adv: $('#ni_adv').value}, true); if (bad) return err(bad);
     const x = {id: 'IN' + stamp(), row: 0, by: $('#ni_by').value, client: b.client, plot: b.plot, bookingDate: b.bookingDate || b.holdDate || null, size: nv('#ni_size'), sellAmount: nv('#ni_sell'),
       standardRate: stdRate(), type: $('#ni_type').value, slab: nv('#ni_slab'), advance: nv('#ni_adv') || 0, pending: null, sr: maxSr(D.incentives) + 1, added: true};
     x.actualRate = incRate(x); x.final = incFinal(x); x.pending = x.final;
     const sn = snap(); D.incentives.push(x); closeDlg(); commit(sn, [{type: 'add', what: 'Incentive added', label: x.by + ' · plot ' + x.plot, amount: x.final}], 'Incentive saved for ' + x.by);
   }, true);
   const sum = () => { const x = {size: +$('#ni_size').value || null, sellAmount: +$('#ni_sell').value || null, slab: $('#ni_slab').value === '' ? null : +$('#ni_slab').value, advance: +$('#ni_adv').value || 0};
-    const r = incRate(x), f = incFinal(x); $('#ni_sum').innerHTML = r ? `Rate ${inr(r)} /sq yd${f != null ? ` · <b>Final incentive ${inr(f)}</b>` : ' · enter the slab'}` : 'Choose a booking.'; };
+    const bad = !$('#ni_bk').value ? 'Choose a booking.' : incProblem({size: $('#ni_size').value, sell: $('#ni_sell').value, slab: $('#ni_slab').value, adv: $('#ni_adv').value}, false);
+    const r = incRate(x), f = incFinal(x); $('#ni_sum').innerHTML = bad ? esc(bad) : `Rate ${inr(r)} /sq yd${f != null ? ` · <b>Final incentive ${inr(f)}</b>` : ' · enter the slab'}`; };
   $('#ni_bk').addEventListener('change', () => { const b = bookingById[$('#ni_bk').value]; if (!b) return sum();
     const ag = agentsOf(b.by).find(a => OPTS.incAgents.includes(a)); $('#ni_by').value = ag || '';
     $('#ni_size').value = D.plots[b.plot] && D.plots[b.plot].area || ''; const bc = D.clients.find(c => c.bookings.includes(b.id)); $('#ni_sell').value = (bc ? plotFinal(bc, b.plot) : b.finalAmount) || ''; document.querySelectorAll('#dlg .amt').forEach(amtHint); sum(); });

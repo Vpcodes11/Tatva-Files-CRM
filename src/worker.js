@@ -485,6 +485,10 @@ async function apiOps(env, req, user) {
           lapsedVisit = true;
         }
       }
+      // QA (Dec 2026): a visit not in a client folder cannot be marked Booked by hand — Booked comes only from booking a
+      // plot (hold → Booked in the folder). Undoing an edit may put back an old value.
+      if (op.coll === 'visits' && op.field === 'status' && !cur.client && !op.undoOf && isConvertedVisitStatus(op.value) && !isConvertedVisitStatus(cur.status))
+        return fail(403, 'A visit becomes Booked only when its plot is booked: use "Take hold", then "Booked" in the client folder.');
       const lock = lapsedVisit ? null : lockError(user, op.coll, cur, next);
       if (lock) return fail(403, lock);
       if (op.coll === 'bookings') { const no = await lapseRefusal(env, cur, next, getRec); if (no) return fail(403, no); }
