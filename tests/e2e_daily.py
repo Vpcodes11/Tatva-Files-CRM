@@ -32,7 +32,7 @@ with sync_playwright() as p:
     ok('Write what the client said' in a.inner_text('#dlg_err'), 'a follow-up needs a note')
     a.fill('#fu_date', '2026-11-26'); a.fill('#fu_note', 'Will come Sunday · with brother'); a.click('[data-dlgok]'); a.wait_for_timeout(1500)
     v = a.evaluate(E, f"(v => ({{remark: v.remark, status: vStatus(v)[0]}}))(IDX.visits['{vid}'])")
-    ok(v['remark'] == 'Came with wife, liked plots near the club · FU1 26/11/26: Will come Sunday, with brother' and v['status'] == 'Follow up 1', 'FU1 is added to the remark and the status is Follow up 1: %s' % v)
+    ok(v['remark'] == 'Came with wife, liked plots near the club · FU1 26/11/2026: Will come Sunday, with brother' and v['status'] == 'Follow up 1', 'FU1 is added to the remark and the status is Follow up 1: %s' % v)
     row = a.evaluate(E, f"document.querySelector('[data-fu=\"{vid}\"]').closest('tr').innerText")
     ok('FU1' in row and 'Will come Sunday' in row, 'the list shows the FU1 tag and the note')
     # second follow-up from the visit page: starts on FU2; choose FU3 (Sahil Bhai)

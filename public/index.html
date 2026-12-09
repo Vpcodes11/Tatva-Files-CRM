@@ -104,6 +104,11 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .chip{transition:background var(--ease),border-color var(--ease)}.chip:not(.on):hover{border-color:var(--ink3)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.small{padding:4px 10px;font-size:12.5px}
+.dmyw{position:relative;display:block;min-width:0}.dmyw>input{width:100%;padding-right:42px!important}
+.dmy-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;background:transparent;border-radius:8px;color:var(--ink3);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.dmy-btn:hover{background:var(--ghost);color:var(--ink)}.dmy-btn .ico{width:18px;height:18px}
+.dmy-pk{position:absolute;right:4px;bottom:0;width:34px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+input.bad{border-color:var(--lapsed)!important;background:var(--lapsed-bg)!important}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 22px}
 .srcinfo{margin:18px 0 4px;font-size:12.5px;color:var(--ink2)}.srcinfo summary{cursor:pointer;color:var(--ink3);font-size:12px;user-select:none}.srcinfo summary:hover{color:var(--accent)}
@@ -430,9 +435,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const inr = v => v == null || v === '' ? '—' : '₹' + Number(v).toLocaleString('en-IN', {maximumFractionDigits: 0});
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const isISO = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
-const fd = v => { if (!v) return '—'; const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); return m ? `<span style="white-space:nowrap">${+m[3]} ${MONTHS[+m[2]-1]} ${m[1]}</span>` : esc(v); };
+// Dates are shown as dd/mm/yyyy everywhere (owner, Dec 2026). Saved dates stay yyyy-mm-dd.
+const dmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const dmyTime = iso => { const t = new Date(iso); if (isNaN(t)) return ''; const p = n => String(n).padStart(2, '0');
+  return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()}, ${t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit'})}`; };
+// follow-up stamps written in older remarks as "FU2 26/11/26" are shown as 26/11/2026
+const fuYear = y => y.length === 2 ? '20' + y : y;
+const remarkDisp = t => String(t || '').replace(/(FU[1-4]\s+\d\d\/\d\d\/)(\d\d)(?![\d\/])/g, (x, a, y) => a + fuYear(y));
+const fd = v => { if (!v) return '—'; const d = dmy(v); return d && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `<span style="white-space:nowrap">${d}</span>` : esc(v); };
 const val = v => (v == null || v === '') ? '<span class="muted">—</span>' : esc(v);
 const ICON = {
+  calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   shield:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>',
   folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   users:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.2.2 3.6 1.8 4 4.3"/>',
@@ -615,11 +628,11 @@ const visitSrLabel = (v, m = visitSrs()) => 'Sr. ' + (m.get(v.id) || '—') + (i
 // The Remark holds the old follow-up notes as "FU1 21/07/26: note · FU2: note · …". remarkHtml() shows each follow-up
 // on its own line (FU label, short date, note), with plain notes before and after, on the visit page. The Site visits
 // list shows only the latest follow-up (full remark on hover). The saved text is not changed.
-const FU_RE = /^FU([1-4])(?:\s+(\d\d)\/(\d\d)\/(\d\d))?\s*:\s*([\s\S]*)$/;
+const FU_RE = /^FU([1-4])(?:\s+(\d\d)\/(\d\d)\/(\d\d(?:\d\d)?))?\s*:\s*([\s\S]*)$/;
 function remarkParts(r) {
   const out = {before: [], fus: [], after: []};
   String(r || '').split(' · ').map(x => x.trim()).filter(Boolean).forEach(x => { const m = FU_RE.exec(x);
-    if (m) out.fus.push({n: +m[1], date: m[2] ? `${+m[2]} ${MONTHS[+m[3] - 1] || m[3]} ${m[4]}` : null, text: m[5]}); else (out.fus.length ? out.after : out.before).push(x); });
+    if (m) out.fus.push({n: +m[1], date: m[2] ? `${m[2]}/${m[3]}/${fuYear(m[4])}` : null, text: m[5]}); else (out.fus.length ? out.after : out.before).push(x); });
   return out;
 }
 // The note written when the visit was registered (text before any FU) is tagged "Visit", so every remark has a tag.
@@ -628,18 +641,18 @@ function remarkHtml(r, full) {
   if (!r) return '<span class="muted">—</span>';
   const p = remarkParts(r); if (!p.fus.length) return full ? `<div class="rmk full"><div class="last">${VISIT_TAG}${esc(r)}</div></div>` : `<div class="rmk" title="${esc(r)}"><div class="last">${VISIT_TAG}${esc(r)}</div></div>`;
   if (!full) { const f = p.fus[p.fus.length - 1]; // list: only the latest follow-up; the visit page shows them all
-    return `<div class="rmk" title="${esc(r)}"><div class="last"><span class="fu f${f.n}">FU${f.n}</span> ${f.date ? `<span class="fu-d">${f.date}</span> ` : ''}${esc(f.text || '—')}</div></div>`; }
+    return `<div class="rmk" title="${esc(remarkDisp(r))}"><div class="last"><span class="fu f${f.n}">FU${f.n}</span> ${f.date ? `<span class="fu-d">${f.date}</span> ` : ''}${esc(f.text || '—')}</div></div>`; }
   const who = n => full && n >= 3 ? ` <span class="muted">(${n === 3 ? 'Sahil Bhai' : 'Pratik Sir'})</span>` : '';
   const lines = [...p.before.map((x, i) => `<div>${i ? '' : VISIT_TAG}${esc(x)}</div>`),
     ...p.fus.map((f, i) => `<div${i === p.fus.length - 1 ? ' class="last"' : ''}><span class="fu f${f.n}">FU${f.n}</span> ${f.date ? `<span class="fu-d">${f.date}</span> ` : ''}${esc(f.text || '—')}${who(f.n)}</div>`),
     ...p.after.map(x => `<div class="nt">${esc(x)}</div>`)];
-  return `<div class="rmk${full ? ' full' : ''}"${full ? '' : ` title="${esc(r)}"`}>${lines.join('')}</div>`;
+  return `<div class="rmk${full ? ' full' : ''}"${full ? '' : ` title="${esc(remarkDisp(r))}"`}>${lines.join('')}</div>`;
 }
 // Follow-ups are added with "+ FU" / "+ Add follow-up": the chosen tag (FU1–FU4), date and note are added to the end
 // of the Remark as "FU2 26/11/26: note", and the visit's status becomes that Follow up.
 const lastFu = v => { const f = remarkParts(v.remark).fus; return f.length ? Math.max(...f.map(x => x.n)) : 0; };
 const nextFu = v => Math.min(4, Math.max(lastFu(v), 0) + 1);
-const fuStamp = iso => { const [y, m, d] = String(iso).split('-'); return `${d}/${m}/${String(y).slice(2)}`; };
+const fuStamp = iso => { const [y, m, d] = String(iso).split('-'); return `${d}/${m}/${y}`; };
 const addFuText = (remark, n, iso, note) => (remark ? remark + ' · ' : '') + `FU${n} ${fuStamp(iso)}: ${String(note).replace(/\s*·\s*/g, ', ').replace(/\s+/g, ' ').trim()}`;
 const fuFromRemark = v => { const m = String(v.remark || '').match(/FU([1-4])/g); return m ? Math.max(...m.map(x => +x[2])) : 1; };
 function vStatus(v) {
@@ -717,7 +730,7 @@ const clientNotes = c => {
 // later kind of entry wins (visit < hold < remark), then the order it was written in.
 const visitEntries = v => { const out = [], before = [];
   String(v.remark || '').split(' · ').map(x => x.trim()).filter(Boolean).forEach(x => { const m = FU_RE.exec(x);
-    if (m) out.push({date: m[2] ? `20${m[4]}-${m[3]}-${m[2]}` : (v.date || null), text: (m[5] || '').trim(), kind: 'FU' + m[1], fu: +m[1], visit: v});
+    if (m) out.push({date: m[2] ? `${fuYear(m[4])}-${m[3]}-${m[2]}` : (v.date || null), text: (m[5] || '').trim(), kind: 'FU' + m[1], fu: +m[1], visit: v});
     else if (!out.length) before.push(x); else out[out.length - 1].text += ' · ' + x; });
   if (before.length) out.unshift({date: v.date || null, text: before.join(' · '), kind: 'Visit', fu: 0, visit: v});
   return out.filter(e => e.text && e.text !== '—'); };
@@ -730,9 +743,9 @@ const SHORT_KIND = {'At hold': 'Hold', 'Payment call': 'Pay call', 'Meeting / of
 function latestRemarkHtml(v) {
   const r = visitRemark(v);
   if (!r || r.visit === v) return remarkHtml(v.remark); // its own visit note / follow-up: shown as before
-  const d = r.date ? (([y, m, dd]) => `${+dd} ${MONTHS[+m - 1] || m} ${String(y).slice(2)}`)(String(r.date).split('-')) : '';
+  const d = dmy(r.date);
   const tag = r.fu ? `<span class="fu f${r.fu}">FU${r.fu}</span>` : `<span class="fu f0">${esc(SHORT_KIND[r.kind] || r.kind)}</span>`;
-  return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + r.date : '') + ': ' + r.text)}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(r.text)}</div></div>`;
+  return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + dmy(r.date) : '') + ': ' + remarkDisp(r.text))}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(r.text)}</div></div>`;
 }
 const clientDate = c => { const ds = c.bookings.map(id => bookingById[id]).flatMap(b => [b.holdDate, b.dpDate, b.bookingDate]).filter(d => d && /^\d{4}-\d\d-\d\d/.test(d)).sort(); return ds.length ? ds[ds.length - 1] : null; };
 // Booking money. Refund only applies to a lapsed hold. Down payment (DP) can come in several instalments: each one is a
@@ -1038,7 +1051,7 @@ const nounFor = (n, noun) => n !== 1 ? noun : noun.replace(/entries$/, 'entry').
 const CF = {};          // per table: {f: {col: {vals:Set|null, min, max}}, sort: {col, dir}, limit}
 const TABLES = {};      // per table: {cols, rows} for the filter popover
 const BLANK = '(Blanks)';
-const monthLabel = d => isISO(d) ? `${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : (d ? 'Date not clear' : BLANK);
+const monthLabel = d => isISO(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : (d ? 'Date not clear' : BLANK);
 function valuesOf(c, r) {
   if (c.multi) { const a = c.multi(r).filter(x => x != null && x !== ''); return a.length ? a.map(String) : [BLANK]; }
   const v = c.get(r);
@@ -1099,7 +1112,7 @@ function openPop(btn) {
   let vals = [...counts.keys()];
   const rank = v => v === BLANK ? 2 : v === 'Date not clear' ? 1 : 0;
   if (c.order) vals.sort((a, b) => (c.order.indexOf(a) + 1 || 99) - (c.order.indexOf(b) + 1 || 99));
-  else if (c.type === 'date') vals.sort((a, b) => rank(a) - rank(b) || (b.slice(-4) + String(MONTHS.indexOf(b.slice(0, 3))).padStart(2, '0')).localeCompare(a.slice(-4) + String(MONTHS.indexOf(a.slice(0, 3))).padStart(2, '0')));
+  else if (c.type === 'date') vals.sort((a, b) => rank(a) - rank(b) || (b.slice(-4) + b.slice(0, 2)).localeCompare(a.slice(-4) + a.slice(0, 2)));
   else if (c.type === 'num' || c.type === 'money') vals.sort((a, b) => rank(a) - rank(b) || Number(a) - Number(b));
   else vals.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', {numeric: true, sensitivity: 'base'}));
   const cur = st.f[ck] || {};
@@ -1470,7 +1483,7 @@ V.visit = id => {
 V.clients = () => {
   const cols = [
     {k: 'sr', label: 'Sr.', type: 'num', nofilter: true, get: c => c.sr},
-    {k: 'date', label: 'Date', type: 'date', get: clientDate, cell: c => { const d = clientDate(c); if (!d) return '<span class="muted">—</span>'; const [y, m, dd] = String(d).split('-'); return `<span title="${esc(d)}">${+dd} ${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+m - 1] || ''} ${String(y).slice(2)}</span>`; }},
+    {k: 'date', label: 'Date', type: 'date', get: clientDate, cell: c => { const d = clientDate(c); if (!d) return '<span class="muted">—</span>'; return `<span style="white-space:nowrap">${dmy(d)}</span>`; }},
     // name with the phone under it (the Phone column stays for Excel / CSV export, hidden on screen)
     {k: 'name', label: 'Client', nofilter: true, get: c => c.name, cell: c => `<div class="cname"><b class="one" title="${esc(c.name || '')}">${ed('clients', c, 'name')}</b><small>${c.phone ? ed('clients', c, 'phone') : '<span class="muted">No phone</span>'}</small></div>`},
     {k: 'phone', label: 'Phone', nofilter: true, get: c => c.phone, cell: c => esc(c.phone || '')},
@@ -1866,12 +1879,12 @@ const FIELD_LABEL = f => ({by: 'agent', fu1Date: 'follow-up 1 date', fu1Note: 'f
 let confirmReset = false;
 V.history = () => {
   const E = store.edits.map((e, i) => ({...e, i, sr: i + 1}));
-  const t = tbl('history', [{k: 'sr', label: 'Sr.', type: 'num', get: e => e.sr}, {k: 'at', label: 'When', type: 'date', get: e => e.at.slice(0, 10), cell: e => `<span style="white-space:nowrap">${new Date(e.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</span>`},
+  const t = tbl('history', [{k: 'sr', label: 'Sr.', type: 'num', get: e => e.sr}, {k: 'at', label: 'When', type: 'date', get: e => e.at.slice(0, 10), cell: e => `<span style="white-space:nowrap">${dmyTime(e.at)}</span>`},
     {k: 'user', label: 'By', get: e => e.user, cell: e => `${esc(e.user || '')} <span class="muted">· ${esc(e.role || '')}</span>`}, {k: 'label', label: 'Record', get: e => e.label}, {k: 'field', label: 'Field', get: e => FIELD_LABEL(e.field)},
     {k: 'old', label: 'From', get: e => e.old == null ? null : String(e.old)}, {k: 'new', label: 'To', get: e => e.new == null ? null : String(e.new), cell: e => `<b>${val(e.new)}</b>`},
     {k: 'act', label: '', nofilter: true, get: () => null, cell: e => (e.coll === 'visits' && /^(fu\d|extra|followups)/.test(e.field)) ? '<span class="muted">field removed</span>' : e.undoOf ? '<span class="muted">undo</span>' : e.undone ? '<span class="muted">undone</span>' : !canUndo(e) ? '<span class="muted" title="An Admin can undo Agents\' changes and their own">—</span>' : `<button class="btn small" data-undo="${e.i}">Undo</button>`}], E, {noun: 'changes', order: (a, b) => b.sr - a.sr});
   const FL = {hold: 'Hold taken', book: 'Plot booked', pay: 'Payment added', lapse: 'Hold lapsed', visit: 'Site visit added', expense: 'Expense added', delete: 'Deleted'};
-  const steps = store.flows.length ? `<h2 style="font-size:15px;margin:22px 0 8px">Holds, bookings and payments</h2><div class="card" style="padding:6px 14px">${[...store.flows].reverse().map(f => { const c = clientById[f.cid]; const b = f.bid && bookingById[f.bid]; return `<div style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px"><b>${FL[f.type] || esc(f.what || f.type)}</b> · ${f.type === 'visit' ? esc(f.name || '') : f.type === 'expense' ? esc(f.particulars || '') : f.type === 'add' || f.type === 'delete' ? esc(f.label || '') + (f.type === 'add' && clientById[f.cid] ? ' · ' : '') : ''}${c ? `<a data-go="#/client/${c.id}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : ''}${b || f.plot ? ' · plot ' + esc((b && b.plot) || f.plot) : ''}${f.amount ? ' · ' + inr(f.amount) : ''}${f.final ? ' · final ' + inr(f.final) : ''} <span class="muted">· ${esc(f.user || '')} (${esc(f.role)}) · ${new Date(f.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</span></div>`; }).join('')}</div>` : '';
+  const steps = store.flows.length ? `<h2 style="font-size:15px;margin:22px 0 8px">Holds, bookings and payments</h2><div class="card" style="padding:6px 14px">${[...store.flows].reverse().map(f => { const c = clientById[f.cid]; const b = f.bid && bookingById[f.bid]; return `<div style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px"><b>${FL[f.type] || esc(f.what || f.type)}</b> · ${f.type === 'visit' ? esc(f.name || '') : f.type === 'expense' ? esc(f.particulars || '') : f.type === 'add' || f.type === 'delete' ? esc(f.label || '') + (f.type === 'add' && clientById[f.cid] ? ' · ' : '') : ''}${c ? `<a data-go="#/client/${c.id}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : ''}${b || f.plot ? ' · plot ' + esc((b && b.plot) || f.plot) : ''}${f.amount ? ' · ' + inr(f.amount) : ''}${f.final ? ' · final ' + inr(f.final) : ''} <span class="muted">· ${esc(f.user || '')} (${esc(f.role)}) · ${dmyTime(f.at)}</span></div>`; }).join('')}</div>` : '';
   return crumbs([['Admin'], ['Edit history']]) + `<h1>Edit history</h1><p class="sub">Every change, who made it and when.</p>${t.html}${steps}`;
 };
 
@@ -1932,7 +1945,7 @@ function makeXlsx(sheets) {
   return zipFiles(files.map(([name, xml]) => ({name, data: enc.encode(xml)})));
 }
 function makeCsv(s) {
-  const q = v => { if (v == null) return ''; const x = typeof v === 'string' ? v : v.d ? fd(v.d) : String(v.n); return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const q = v => { if (v == null) return ''; const x = typeof v === 'string' ? v : v.d ? dmy(v.d) : String(v.n); return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
   return new Blob(['﻿' + [s.head, ...s.rows].map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'});
 }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
@@ -2052,7 +2065,7 @@ V.trash = () => {
   if (!canDelete()) return '<h1>Deleted items</h1><p class="muted">Only a Super admin can see deleted items.</p>';
   if (!TRASH) { api('/api/trash').then(r => { TRASH = r.groups; render(); }).catch(e => toast(e.message)); return crumbs([['Admin'], ['Deleted items']]) + '<h1>Deleted items</h1><p class="muted">Loading…</p>'; }
   const t = tbl('trash', [
-    {k: 'at', label: 'Deleted on', type: 'date', get: g => g.at, cell: g => new Date(g.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'})},
+    {k: 'at', label: 'Deleted on', type: 'date', get: g => g.at, cell: g => dmyTime(g.at)},
     {k: 'label', label: 'What', nofilter: true, get: g => g.label, cell: g => `<b>${esc(g.label || '')}</b>`},
     {k: 'n', label: 'Records', type: 'num', get: g => g.deleted, cell: g => `${g.deleted} deleted${g.changed ? `, ${g.changed} changed` : ''}`},
     {k: 'by', label: 'Deleted by', get: g => g.user_name},
@@ -2066,7 +2079,7 @@ V.trash = () => {
 // ---------- Backups (Nov 2026) ----------
 let BACKUPS = null;
 const BK_KIND = {daily: ['Nightly', 'b-sold'], manual: ['By hand', 'b-hold'], 'before-restore': ['Before a restore', 'b-lapsed']};
-const fdt = iso => new Date(iso).toLocaleString('en-IN', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const fdt = iso => dmyTime(iso);
 V.backups = () => {
   if (ME.role === 'Agent') return '<h1>Backups</h1><p class="muted">Only Admin or Super admin can see backups.</p>';
   if (!BACKUPS) { api('/api/backups').then(r => { BACKUPS = r; render(); }).catch(e => toast(e.message)); return crumbs([['Admin'], ['Backups']]) + '<h1>Backups</h1><p class="muted">Loading…</p>'; }
@@ -2357,6 +2370,37 @@ document.addEventListener('click', e => {
   const ue = t.closest('[data-uedit]'); if (ue) { userDlg(USERS.find(u => u.id === +ue.dataset.uedit)); return; }
   const go = t.closest('[data-go]'); if (go) { location.hash = go.dataset.go; $('#results').hidden = true; }
 });
+// Date boxes show dd/mm/yyyy on every device (owner, Dec 2026; a browser set to US English would show mm/dd/yyyy).
+// Each <input type="date"> becomes a text box: typed as dd/mm/yyyy (slashes added while typing), a calendar button
+// opens the normal date picker, and the box's .value still reads and takes yyyy-mm-dd, so every form works unchanged.
+// A date that doesn't exist (31/02/2026) reads as empty and the box is marked red.
+const NATIVE_VAL = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+const isoFromDmy = t => { t = String(t || '').trim(); if (!t) return ''; if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  const m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(t); if (!m) return null;
+  const d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null; };
+function upgradeDateBox(el) {
+  if (el.dataset.dmy) return; el.dataset.dmy = '1';
+  const start = NATIVE_VAL.get.call(el);
+  el.type = 'text'; el.inputMode = 'numeric'; el.placeholder = 'dd/mm/yyyy'; el.maxLength = 10; el.autocomplete = 'off';
+  Object.defineProperty(el, 'value', {configurable: true,
+    get() { const r = isoFromDmy(NATIVE_VAL.get.call(this)); return r == null ? '' : r; },
+    set(v) { NATIVE_VAL.set.call(this, dmy(v) || String(v || '')); this.classList.remove('bad'); }});
+  el.value = start;
+  const w = document.createElement('span'); w.className = 'dmyw'; el.parentNode.insertBefore(w, el); w.appendChild(el);
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dmy-btn'; btn.tabIndex = -1; btn.setAttribute('aria-label', 'Pick a date'); btn.innerHTML = ico('calendar');
+  const pk = document.createElement('input'); pk.type = 'date'; pk.className = 'dmy-pk'; pk.tabIndex = -1; pk.setAttribute('aria-hidden', 'true');
+  w.append(btn, pk);
+  btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (el.disabled || el.readOnly) return; pk.value = el.value;
+    try { pk.showPicker(); } catch (x) { pk.focus(); pk.click(); } });
+  pk.addEventListener('change', () => { el.value = pk.value; el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); });
+  el.addEventListener('input', e => { const t = NATIVE_VAL.get.call(el);
+    if (e.inputType === 'insertText' && /^\d{2}$|^\d{2}\/\d{2}$/.test(t)) NATIVE_VAL.set.call(el, t + '/');
+    el.classList.remove('bad'); });
+  el.addEventListener('blur', () => { const t = NATIVE_VAL.get.call(el), r = isoFromDmy(t);
+    if (r) NATIVE_VAL.set.call(el, dmy(r)); el.classList.toggle('bad', r == null); });
+}
+new MutationObserver(() => document.querySelectorAll('input[type="date"]:not([data-dmy]):not(.dmy-pk)').forEach(upgradeDateBox)).observe(document.body, {childList: true, subtree: true});
 // Keyboard: everything clickable that is not a real button (menu links, rows that open a page, chips, plot tiles)
 // can be reached with Tab and opened with Enter or Space.
 const KB_SEL = '[data-go]:not(button):not(input),.chip,.ltag,.pt,[data-csel]';
