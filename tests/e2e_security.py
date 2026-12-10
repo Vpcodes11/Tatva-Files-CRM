@@ -18,6 +18,7 @@ with sync_playwright() as p:
     lg = r.post(U + '/api/login', headers=J, data=json.dumps({'username': 'pratik', 'password': 'secret123'}))
     ck = lg.headers.get('set-cookie', '')
     ok(lg.status == 200 and all(x in ck for x in ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) and len(ck.split(';')[0].split('=')[1]) == 64, 'session cookie: HttpOnly, Secure, SameSite=Lax, 256-bit random token (%s…)' % ck[:20])
+    ok('Max-Age=43200' in ck, 'a sign-in lasts 12 hours, then the password is asked again (owner, Dec 2026)')
     ok('pass_hash' not in lg.text() and 'salt' not in lg.text(), 'sign-in answer has no password hash or salt')
     ok('pass_hash' not in r.get(U + '/api/users').text(), 'users list has no password hash or salt')
     # 3) requests from another website / non-JSON are refused

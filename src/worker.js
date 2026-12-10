@@ -2,7 +2,7 @@
 // Serves the app from /public and a small JSON API under /api.
 
 const ROLES = ['Agent', 'Admin', 'Super admin'];
-const SESSION_DAYS = 30;
+const SESSION_HOURS = 12; // owner, Dec 2026: a sign-in lasts 12 hours (was 30 days), then the password is asked again
 const MAX_FAILED = 8;          // wrong passwords for one account from one network → that network is locked out of that account for 15 minutes
 const MAX_FAILED_NET = 30;     // wrong passwords from one network (any accounts) → that network is locked out for 15 minutes
 const MAX_FAILED_ACCOUNT = 100; // wrong passwords for one account from all networks together → the account itself is locked for 15 minutes
@@ -42,11 +42,20 @@ async function ensureSchema(env) {
   await migrateMouOpted(env);
   await migrateDocStatusMou(env);
   await migrateAnjaneeName(env);
+  await migrateSessionLength(env);
   if (!(await env.DB.prepare('SELECT COUNT(*) AS n FROM backups').first('n')) && (await env.DB.prepare('SELECT COUNT(*) AS n FROM records').first('n'))) await makeBackup(env, 'manual', 'First backup', 'automatic');
   schemaReady = true;
 }
 
 // One-time change (Dec 2026): the cheque name "Anjanee Infraspace" is now the full name "Anjanee Infraspace Limited".
+// once: sign-ins saved under the old 30-day rule end within 12 hours, like new ones
+async function migrateSessionLength(env) {
+  const done = await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_session_12h'").first('value');
+  if (done) return;
+  const cut = new Date(Date.now() + SESSION_HOURS * 36e5).toISOString();
+  await env.DB.batch([env.DB.prepare('UPDATE sessions SET expires_at = ? WHERE expires_at > ?').bind(cut, cut),
+    env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migr_session_12h', '1')")]);
+}
 async function migrateAnjaneeName(env) {
   const done = await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_anjanee_name'").first('value');
   if (done) return;
@@ -380,13 +389,13 @@ async function login(env, username, password, ip = 'local') {
   }
   await env.DB.prepare('DELETE FROM login_fails WHERE key = ? OR updated < ?').bind(key, new Date(Date.now() - 864e5).toISOString()).run();
   const token = randomHex(32);
-  const exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  const exp = new Date(Date.now() + SESSION_HOURS * 36e5).toISOString();
   await env.DB.batch([
     env.DB.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').bind(token, u.id, exp),
     env.DB.prepare('UPDATE users SET failed = 0, locked_until = NULL, last_login = ? WHERE id = ?').bind(now(), u.id),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now())
   ]);
-  return json({user: publicUser({...u, last_login: now()})}, 200, {'set-cookie': sessionCookie(token, SESSION_DAYS * 86400)});
+  return json({user: publicUser({...u, last_login: now()})}, 200, {'set-cookie': sessionCookie(token, SESSION_HOURS * 3600)});
 }
 
 const clientIp = req => req.headers.get('cf-connecting-ip') || 'local';
