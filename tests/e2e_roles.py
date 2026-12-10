@@ -71,7 +71,7 @@ with sync_playwright() as p:
     # ---------- Admin ----------
     ad = login('rolesadmin', 'pass1234'); qd = lambda js: ad.evaluate(E, js)
     nav = qd("[...document.querySelectorAll('#nav a')].map(a => a.textContent.replace(/\\d+/g, '').trim())")
-    ok(all(x in nav for x in ['Contractors', 'Site expenses', 'Land partner', 'Users', 'Edit history', 'Export all to Excel']) and 'Deleted items' not in nav, 'Admin sees every module and Users, no Deleted items')
+    ok(all(x in nav for x in ['Contractors', 'Site expenses', 'Land & legal', 'Users', 'Edit history', 'Export all to Excel']) and 'Deleted items' not in nav, 'Admin sees every module and Users, no Deleted items')
     mk = lambda role, un: qd(f"fetch('/api/users',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{name:'R {un}',username:'{un}',role:'{role}',password:'pass1234'}})}}).then(r=>r.status)")
     ok(mk('Admin', 'radmin') == 403 and mk('Super admin', 'rsuper') == 403, 'Admin cannot add an Admin or a Super admin')
     ok(mk('Agent', 'ragent') in (200, 201), 'Admin can add an Agent')
