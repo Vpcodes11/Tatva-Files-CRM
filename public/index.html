@@ -2092,10 +2092,14 @@ const anjPays = l => ((l && l.anjaneePays) || []).map((p, i) => ({...p, kind: p.
 const anjSum = arr => arr.reduce((a, p) => a + (Number(p.amount) || 0), 0);
 const anjLandPays = l => anjPays(l).filter(p => p.kind === 'land');
 const anjLegalPays = l => anjPays(l).filter(p => p.kind === 'legal');
-// total due to Anjanee for the plot: typed with the pencil, else the old sheet's paid + remaining (payments added in the
-// CRM are not part of the old sheet's figures), else not known
-const anjTotalDue = l => !l ? null : l.anjaneeTotal != null ? l.anjaneeTotal : l.anjaneeRemaining != null ? Math.max(0, (l.anjaneePaid || 0) - anjSum(anjLandPays(l))) + l.anjaneeRemaining : null;
-const anjRemaining = l => { const t = anjTotalDue(l); return t == null ? null : t - (l.anjaneePaid || 0); };
+// owner, Dec 2026: Anjanee's share is ₹2,40,000 per plot (Settings) and nothing above it, unless a plot's total is changed
+// with the pencil (anjaneeTotal). The old sheet's "remaining" column is not used. Maintenance (₹8,000, separate cheque)
+// is kept apart (kind 'maint') and is not part of the share.
+const anjMaintDefault = () => Number(SET().anjMaint) || SETTINGS_DEFAULT.anjMaint;
+const anjMaintPays = l => anjPays(l).filter(p => p.kind === 'maint');
+const anjTotalDue = l => l && l.anjaneeTotal != null ? l.anjaneeTotal : anjDpDefault();
+const anjRemaining = l => anjTotalDue(l) - ((l && l.anjaneePaid) || 0);
+const KIND_LABEL = {land: 'Land share', maint: 'Maintenance', legal: 'Legal'};
 const anjAll = () => D.landowners.flatMap(l => anjPays(l).map(p => ({...p, plot: l.plot, owner: l.owner, rid: l.id})));
 const anjOfPay = pid => anjAll().filter(p => p.fromPay === pid);
 const anjDpPays = no => anjLandPays(landReg(no)).filter(p => p.fromPay);
@@ -2112,14 +2116,14 @@ function addAnjPay(no, e, rid, rsr, owner) {
 const anjDpBox = (idp, no) => {
   const l = landReg(no), on = !(l && (l.anjaneePaid || 0) > 0);
   return `<div class="anjbox"><label class="ck"><input type="checkbox" id="${idp}_on"${on ? ' checked' : ''}> Pay ${esc(ANJ_NAME)} from this DP</label>
-  <div id="${idp}_f" class="g2"${on ? '' : ' style="display:none"'}><label>Amount to Anjanee<input id="${idp}_amt" ${AMT_ATTR} value="${anjDpDefault()}"></label><label>Paid to Anjanee by${modeSel(idp + '_mode', 'NEFT')}</label></div>
+  <div id="${idp}_f" class="g2"${on ? '' : ' style="display:none"'}><label>Amount to Anjanee<input id="${idp}_amt" data-plot="${esc(no)}" ${AMT_ATTR} value="${Math.max(0, anjRemaining(l)) || anjDpDefault()}"></label><label>Paid to Anjanee by${modeSel(idp + '_mode', 'NEFT')}</label></div>
   <small class="muted">${l && l.anjaneePaid ? `Already paid to Anjanee for plot ${esc(no)}: ${inr(l.anjaneePaid)}. ` : ''}Saved in Land &amp; legal payments for plot ${esc(no)}, linked to this DP.</small></div>`;
 };
 // the amount follows the DP typed (never more than it) until someone types their own amount
 const anjDpWire = (idp, dpSel) => { const c = $('#' + idp + '_on'); if (!c) return; c.addEventListener('change', () => { $('#' + idp + '_f').style.display = c.checked ? '' : 'none'; });
   const a = $('#' + idp + '_amt'), d = dpSel && $(dpSel); let auto = false;
   a.addEventListener('input', () => { if (!auto) a.dataset.typed = '1'; });
-  if (d) d.addEventListener('input', () => { if (a.dataset.typed) return; const v = Number(d.value); auto = true; a.value = v > 0 ? Math.min(anjDpDefault(), v) : anjDpDefault(); a.dispatchEvent(new Event('input', {bubbles: true})); auto = false; }); };
+  if (d) d.addEventListener('input', () => { if (a.dataset.typed) return; const v = Number(d.value); auto = true; const left = Math.max(0, anjRemaining(landReg(a.dataset.plot))) || anjDpDefault(); a.value = v > 0 ? Math.min(left, v) : left; a.dispatchEvent(new Event('input', {bubbles: true})); auto = false; }); };
 // reads the box: null (not ticked), {error}, or the payment details
 const anjDpRead = (idp, dpAmount) => {
   const c = $('#' + idp + '_on'); if (!c || !c.checked) return null;
@@ -2135,26 +2139,30 @@ const anjRow = b => {
   const l = landReg(b.plot), mine = D.payments.filter(p => p.dpOf === b.id).flatMap(p => anjOfPay(p.id)), hasDp = D.payments.some(p => p.dpOf === b.id && received(p));
   if (!l && !hasDp) return '';
   const rem = anjRemaining(l);
-  return `<div class="anjrow"><small>Paid to ${esc(ANJ_NAME)}</small><div>${mine.length ? `<b>${inr(anjSum(mine))}</b> from this DP <span class="muted">(${mine.map(p => fd(p.date)).join(', ')})</span>` : '<span class="muted">Nothing from this DP yet</span>'}${l && l.anjaneePaid ? ` · <span class="muted">plot total</span> ${inr(l.anjaneePaid)}` : ''}${rem != null ? ` · <span class="muted">remaining</span> ${inr(rem)}` : ''}
+  return `<div class="anjrow"><small>Paid to ${esc(ANJ_NAME)}</small><div>${mine.length ? `<b>${inr(anjSum(mine))}</b> from this DP <span class="muted">(${mine.map(p => fd(p.date)).join(', ')})</span>` : '<span class="muted">Nothing from this DP yet</span>'}${l && l.anjaneePaid ? ` · <span class="muted">plot total</span> ${inr(l.anjaneePaid)}` : ''}${` · <span class="muted">remaining of ${inr(anjTotalDue(l))}</span> ${inr(Math.max(0, rem))}`}${(m => m ? ` · <span class="muted">maintenance</span> ${inr(m)}` : '')(anjSum(anjMaintPays(l)))}
     ${hasDp && !mine.length ? ` <button class="btn small" data-anjdp="${esc(b.id)}">+ Pay Anjanee from DP</button>` : ''} <a data-go="#/partner" style="color:var(--accent);cursor:pointer;font-size:12.5px">Land &amp; legal payments</a></div></div>`;
 };
 let landTab = 'plots';
 V.partner = () => {
-  const L = D.landowners.filter(x => x.anjaneePaid != null || x.anjaneeRemaining != null || x.anjaneeTotal != null || (x.anjaneePays || []).length);
+  // every sold plot owes Anjanee its share: register records + sold plots not in the register yet (shown without pencils)
+  const reg = landByPlot();
+  const L = [...D.landowners.filter(x => x.plot), ...Object.values(D.plots).filter(p => plotClass(p)[1] === 'Sold' && !reg[p.no]).map(p => ({plot: p.no, owner: plotOwner[p.no] && clientById[plotOwner[p.no]] ? clientById[plotOwner[p.no]].name : '', sr: 100000 + (parseInt(p.no) || 0), virtual: true}))];
+  const edv = (x, f, kind, shown) => x.virtual ? (shown != null ? shown : inr(x[f])) : ed('landowners', x, f, kind, '', shown);
   const last = x => { const a = anjPays(x); return a.length ? a[a.length - 1] : null; };
   const fromDp = x => anjSum(anjLandPays(x).filter(p => p.fromPay));
-  const plots = tbl('partner', [{k: 'sr', label: 'Sr.', type: 'num', get: x => x.sr}, {k: 'plot', label: 'Plot', get: x => x.plot}, {k: 'owner', label: 'Owner', get: x => x.owner},
-    {k: 'due', label: 'Total due to Anjanee', type: 'money', get: anjTotalDue, cell: x => x.anjaneeTotal == null && anjTotalDue(x) != null ? `<span title="From the old sheet (paid + remaining). Use the pencil to change it.">${ed('landowners', x, 'anjaneeTotal', 'money', null, inr(anjTotalDue(x)))}</span>` : ed('landowners', x, 'anjaneeTotal', 'money')},
-    {k: 'paid', label: 'Paid to Anjanee', type: 'money', get: x => x.anjaneePaid, cell: x => ed('landowners', x, 'anjaneePaid', 'money')},
+  const plots = tbl('partner', [{k: 'sr', label: 'Sr.', type: 'num', get: x => x.virtual ? null : x.sr}, {k: 'plot', label: 'Plot', get: x => x.plot}, {k: 'owner', label: 'Owner', get: x => x.owner},
+    {k: 'due', label: 'Anjanee share', type: 'money', get: anjTotalDue, cell: x => x.anjaneeTotal == null ? `<span title="Settings: ${esc(inr(anjDpDefault()))} per plot. Use the pencil to change it for this plot.">${edv(x, 'anjaneeTotal', 'money', inr(anjTotalDue(x)))}</span>` : edv(x, 'anjaneeTotal', 'money')},
+    {k: 'paid', label: 'Paid to Anjanee', type: 'money', get: x => x.anjaneePaid || 0, cell: x => edv(x, 'anjaneePaid', 'money', inr(x.anjaneePaid || 0))},
     {k: 'dp', label: 'Of it from DP', type: 'money', get: x => fromDp(x) || null},
-    {k: 'rem', label: 'Remaining to Anjanee', type: 'money', get: anjRemaining, cell: x => { const r = anjRemaining(x); return r == null ? '<span class="muted">—</span>' : `<span style="color:${r > 0 ? 'var(--lapsed)' : 'inherit'}">${inr(r)}</span>`; }},
+    {k: 'rem', label: 'Remaining to Anjanee', type: 'money', get: x => Math.max(0, anjRemaining(x)), cell: x => { const r = anjRemaining(x); return r < 0 ? `<span class="muted" title="Paid more than the share (from the old sheet)">${inr(0)} · ${inr(-r)} extra</span>` : `<span style="color:${r > 0 ? 'var(--lapsed)' : 'inherit'}">${inr(r)}</span>`; }},
+    {k: 'maint', label: 'Maintenance', type: 'money', get: x => anjSum(anjMaintPays(x)) || null, cell: x => { const m = anjSum(anjMaintPays(x)); return m ? inr(m) : `<span class="muted">${inr(0)} of ${inr(anjMaintDefault())}</span>`; }},
     {k: 'legal', label: 'Legal paid', type: 'money', get: x => anjSum(anjLegalPays(x)) || null},
     {k: 'last', label: 'Last payment', type: 'date', get: x => last(x) ? last(x).date : null,
-      cell: x => last(x) ? `<span title="${esc(anjPays(x).map(p => dmy(p.date) + ' · ' + inr(p.amount) + ' · ' + (p.kind === 'legal' ? 'Legal' + (p.paidTo ? ' (' + p.paidTo + ')' : '') : 'Anjanee') + (p.mode ? ' · ' + p.mode : '') + (p.note ? ' · ' + p.note : '')).join('\n'))}">${fd(last(x).date)} <span class="muted">(${anjPays(x).length})</span></span>` : '<span class="muted">—</span>'}],
-    L, {rowGo: x => '#/plot/' + encodeURIComponent(x.plot), totals: ['due', 'paid', 'dp', 'rem', 'legal'], noun: 'plots', order: (a, b) => a.sr - b.sr});
+      cell: x => last(x) ? `<span title="${esc(anjPays(x).map(p => dmy(p.date) + ' · ' + inr(p.amount) + ' · ' + (p.kind === 'legal' ? 'Legal' + (p.paidTo ? ' (' + p.paidTo + ')' : '') : p.kind === 'maint' ? 'Maintenance' : 'Anjanee') + (p.mode ? ' · ' + p.mode : '') + (p.note ? ' · ' + p.note : '')).join('\n'))}">${fd(last(x).date)} <span class="muted">(${anjPays(x).length})</span></span>` : '<span class="muted">—</span>'}],
+    L, {rowGo: x => '#/plot/' + encodeURIComponent(x.plot), totals: ['due', 'paid', 'dp', 'rem', 'maint', 'legal'], noun: 'plots', order: (a, b) => a.sr - b.sr});
   const A = anjAll();
   const pays = tbl('anjpays', [{k: 'date', label: 'Date', type: 'date', get: p => p.date}, {k: 'plot', label: 'Plot', get: p => p.plot},
-    {k: 'kind', label: 'Type', get: p => p.kind === 'legal' ? 'Legal' : 'Land', cell: p => `<span class="badge ${p.kind === 'legal' ? 'b-hold' : 'b-sold'}">${p.kind === 'legal' ? 'Legal' : 'Land'}</span>`},
+    {k: 'kind', label: 'Type', get: p => KIND_LABEL[p.kind], cell: p => `<span class="badge ${p.kind === 'legal' ? 'b-hold' : p.kind === 'maint' ? 'b-dev' : 'b-sold'}">${KIND_LABEL[p.kind]}</span>`},
     {k: 'to', label: 'Paid to', get: p => p.paidTo || (p.kind === 'legal' ? null : ANJ_NAME)},
     {k: 'amt', label: 'Amount', type: 'money', get: p => p.amount}, {k: 'mode', label: 'Mode', get: p => p.mode || null},
     {k: 'det', label: 'Details', get: p => DETAIL_FIELDS.map(f => p[f]).filter(Boolean).join(' · ') || null},
@@ -2166,10 +2174,10 @@ V.partner = () => {
     A, {totals: ['amt'], noun: 'payments', order: (a, b) => String(b.date || '').localeCompare(String(a.date || ''))});
   // booked plots with a down payment and nothing paid to Anjanee yet
   const todo = D.bookings.filter(b => isConvertedBooking(b) && plotOwner[b.plot] && D.payments.some(p => p.dpOf === b.id && received(p)) && !((landReg(b.plot) || {}).anjaneePaid > 0));
-  const paid = L.reduce((a, x) => a + (x.anjaneePaid || 0), 0), rem = L.reduce((a, x) => a + Math.max(0, anjRemaining(x) || 0), 0), legal = anjSum(A.filter(p => p.kind === 'legal'));
+  const paid = L.reduce((a, x) => a + (x.anjaneePaid || 0), 0), rem = L.reduce((a, x) => a + Math.max(0, anjRemaining(x)), 0), legal = anjSum(A.filter(p => p.kind === 'legal')), maint = anjSum(A.filter(p => p.kind === 'maint'));
   return crumbs([['Files'], ['Land & legal payments']]) + `<div class="row" style="justify-content:space-between"><h1>Land &amp; legal payments</h1><button class="btn primary" data-anjpay>+ Add payment</button></div>
-  <p class="sub">Money paid to the land owner ${esc(ANJ_NAME)} for each plot (usually ${inr(anjDpDefault())} out of the client's down payment — Settings), plus legal payments. A payment made from a client's DP is linked to it and shows in the client folder too.</p>
-  <div class="stats"><div class="stat"><small>Paid to Anjanee</small><div>${inr(paid)}</div></div><div class="stat"><small>Remaining to Anjanee</small><div>${inr(rem)}</div></div><div class="stat"><small>Legal paid</small><div>${inr(legal)}</div></div><div class="stat"><small>Plots</small><div>${L.length}</div></div></div>
+  <p class="sub">The land owner ${esc(ANJ_NAME)} gets ${inr(anjDpDefault())} for each sold plot, paid out of the client's down payment, and ${inr(anjMaintDefault())} maintenance by a separate cheque (Settings). Legal payments are kept here too. A payment made from a client's DP is linked to it and shows in the client folder.</p>
+  <div class="stats"><div class="stat"><small>Paid to Anjanee</small><div>${inr(paid)}</div></div><div class="stat"><small>Remaining to Anjanee</small><div>${inr(rem)}</div></div><div class="stat"><small>Maintenance paid</small><div>${inr(maint)}</div></div><div class="stat"><small>Legal paid</small><div>${inr(legal)}</div></div></div>
   ${todo.length ? `<div class="note"><b>Booked plots with a down payment and nothing paid to Anjanee yet:</b> ${todo.map(b => `<button class="btn small" data-anjdp="${esc(b.id)}">Plot ${esc(b.plot)} · ${esc(b.client || '')}</button>`).join(' ')}</div>` : ''}
   <div class="segs" style="margin:6px 0 10px"><button class="seg${landTab === 'plots' ? ' on' : ''}" data-landtab="plots">By plot</button><button class="seg${landTab === 'pays' ? ' on' : ''}" data-landtab="pays">All payments (${A.length})</button></div>
   <div>${landTab === 'pays' ? pays.html : plots.html}</div>`;
@@ -2179,8 +2187,8 @@ function anjaneeDlg(opt = {}) {
   const reg = landByPlot();
   const nos = [...new Set([...Object.values(D.plots).filter(p => plotClass(p)[1] === 'Sold').map(p => p.no), ...Object.keys(reg)])].sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
   const dpsOf = no => D.bookings.filter(b => String(b.plot) === String(no) && isConvertedBooking(b)).flatMap(b => D.payments.filter(p => p.dpOf === b.id && received(p)).map(p => ({p, b})));
-  openDlg(opt.title || 'Add land / legal payment', 'Land = paid to ' + esc(ANJ_NAME) + ' for the plot (adds to "Paid to Anjanee"). Legal = lawyer, stamp duty, registration and similar.', `
-    <div class="g2"><label>Payment type *<select id="na_kind"><option value="land">Land · to ${esc(ANJ_NAME)}</option><option value="legal">Legal</option></select></label>
+  openDlg(opt.title || 'Add land / legal payment', 'Land share = the plot\'s share to ' + esc(ANJ_NAME) + ' (' + esc(inr(anjDpDefault())) + '). Maintenance = ' + esc(inr(anjMaintDefault())) + ' to Anjanee by a separate cheque. Legal = lawyer, stamp duty, registration and similar.', `
+    <div class="g2"><label>Payment type *<select id="na_kind"><option value="land">Land share · to Anjanee</option><option value="maint">Maintenance · to Anjanee</option><option value="legal">Legal</option></select></label>
     <label>Plot *<select id="na_plot"><option value="">Choose a sold plot</option>${nos.map(n => { const l = reg[n]; return `<option value="${esc(n)}"${String(opt.plot) === String(n) ? ' selected' : ''}>Plot ${esc(n)}${l && l.owner ? ' · ' + esc(l.owner) : ''}${l && l.anjaneePaid ? ' · paid ' + esc(inr(l.anjaneePaid)) : ''}</option>`; }).join('')}</select></label></div>
     <label id="na_tol" style="display:none">Paid to *<input id="na_to" placeholder="e.g. Advocate name, stamp duty, sub-registrar"></label>
     <label id="na_dpl">From the client's down payment<select id="na_dp"></select></label>
@@ -2194,19 +2202,22 @@ function anjaneeDlg(opt = {}) {
     const e = {id: anjId(), kind, paidTo: kind === 'legal' ? to : ANJ_NAME, date, amount: amt, mode: $('#na_mode').value, ...pickDet(modeVals('na_mode')), note: $('#na_note').value.trim() || (dp ? 'From the DP' : null), by: ME.name, at: new Date().toISOString(),
       ...(dp ? {fromPay: dp.id, cid: (dp.clients || [])[0] || null} : {})};
     const sn = snap(); addAnjPay(no, e);
-    closeDlg(); commit(sn, [{type: 'add', what: kind === 'legal' ? 'Legal payment' : 'Payment to Anjanee', label: 'Plot ' + no + (kind === 'legal' ? ' · ' + to : '') + (dp ? ' · from DP' : ''), amount: amt}], inr(amt) + (kind === 'legal' ? ' legal payment' : ' to Anjanee') + ' saved for plot ' + no);
+    closeDlg(); commit(sn, [{type: 'add', what: kind === 'legal' ? 'Legal payment' : kind === 'maint' ? 'Maintenance to Anjanee' : 'Payment to Anjanee', label: 'Plot ' + no + (kind === 'legal' ? ' · ' + to : '') + (dp ? ' · from DP' : ''), amount: amt}], inr(amt) + (kind === 'legal' ? ' legal payment' : kind === 'maint' ? ' maintenance to Anjanee' : ' to Anjanee') + ' saved for plot ' + no);
   });
+  let lastKind = $('#na_kind').value;
   const fillDp = () => { const no = $('#na_plot').value, kind = $('#na_kind').value; const list = no ? dpsOf(no) : [];
+    if (kind !== lastKind) { lastKind = kind; const a = $('#na_amt'); a.value = kind === 'maint' ? anjMaintDefault() : ''; a.dispatchEvent(new Event('input', {bubbles: true}));
+      if (kind === 'maint') { const m = $('#na_mode'); m.value = 'Cheque'; m.dispatchEvent(new Event('change', {bubbles: true})); } }
     $('#na_tol').style.display = kind === 'legal' ? '' : 'none'; $('#na_dpl').style.display = kind === 'land' && list.length ? '' : 'none';
     $('#na_dp').innerHTML = '<option value="">Not from a DP</option>' + list.map(({p, b}) => { const used = anjOfPay(p.id).length; return `<option value="${esc(p.id)}"${opt.dp === p.id || (!opt.dp && !used && list.length === 1 && opt.fromDp) ? ' selected' : ''}>${esc(b.client || '')} · DP ${esc(inr(p.amount))} · ${esc(dmy(p.date))}${used ? ' · already paid from it' : ''}</option>`; }).join('');
     pickDp(); };
-  const pickDp = () => { const p = D.payments.find(x => x.id === $('#na_dp').value); if (p && !$('#na_amt').value) { $('#na_amt').value = Math.min(anjDpDefault(), p.amount); $('#na_amt').dispatchEvent(new Event('input', {bubbles: true})); } if (p && p.date) $('#na_date').value = p.date; };
+  const pickDp = () => { const p = D.payments.find(x => x.id === $('#na_dp').value); if (p && !$('#na_amt').value) { $('#na_amt').value = Math.min(Math.max(0, anjRemaining(landReg($('#na_plot').value))) || anjDpDefault(), p.amount); $('#na_amt').dispatchEvent(new Event('input', {bubbles: true})); } if (p && p.date) $('#na_date').value = p.date; };
   $('#na_plot').addEventListener('change', fillDp); $('#na_kind').addEventListener('change', fillDp); $('#na_dp').addEventListener('change', pickDp); fillDp();
 }
 // edit / remove one land or legal payment
 function anjEditDlg(rid, pid) {
   const l = D.landowners.find(x => x.id === rid); if (!l) return; const i = (l.anjaneePays || []).findIndex(p => p.id === pid); if (i < 0) return; const p = {...l.anjaneePays[i], kind: l.anjaneePays[i].kind || 'land'};
-  openDlg('Edit payment · plot ' + esc(l.plot), (p.kind === 'legal' ? 'Legal · ' + esc(p.paidTo || '') : esc(ANJ_NAME)) + (p.fromPay ? ' · from a client DP' : ''), `
+  openDlg('Edit payment · plot ' + esc(l.plot), (p.kind === 'legal' ? 'Legal · ' + esc(p.paidTo || '') : esc(KIND_LABEL[p.kind]) + ' · ' + esc(ANJ_NAME)) + (p.fromPay ? ' · from a client DP' : ''), `
     ${p.kind === 'legal' ? `<label>Paid to *<input id="ae_to" value="${esc(p.paidTo || '')}"></label>` : ''}
     <div class="g2"><label>Date *<input type="date" id="ae_date" value="${esc(p.date || '')}"></label><label>Amount (₹) *<input id="ae_amt" ${AMT_ATTR} value="${p.amount ?? ''}"></label>
     <label>Mode${modeSel('ae_mode', p.mode || 'NEFT')}</label><label>Note<input id="ae_note" value="${esc(p.note || '')}"></label></div>
@@ -2285,7 +2296,7 @@ const addExpenseForm = () => `<div class="card"><h2>New site expense</h2><div cl
 // where rate = Sold at ÷ size. Worked out live, so editing Slab / Size / Sold at / Advance updates Final.
 // Settings page (Super admin): default hold amount and the incentive standard rate. Saved as records coll 'meta', id
 // 'settings' (D.settings). New incentive rows keep the rate they were made with (standardRate on the row).
-const SETTINGS_DEFAULT = {holdAmount: 1100, incRate: 5750, anjDp: 240000};
+const SETTINGS_DEFAULT = {holdAmount: 1100, incRate: 5750, anjDp: 240000, anjMaint: 8000};
 const SET = () => ({...SETTINGS_DEFAULT, ...(D.settings || {})});
 const stdRate = () => Number(SET().incRate) || SETTINGS_DEFAULT.incRate;
 const incRawRate = x => x.sellAmount && x.size ? x.sellAmount / x.size : x.actualRate ?? null;
@@ -2730,20 +2741,23 @@ V.settings = () => {
   <div class="card pform" style="max-width:640px"><div class="g2">
     <label>Default hold amount (₹)<input id="st_hold" ${AMT_ATTR} value="${st.holdAmount}"><small class="muted">Filled in when someone takes a hold (they can still change it).</small></label>
     <label>Incentive standard rate (₹ per sq yd)<input id="st_rate" ${AMT_ATTR} value="${st.incRate}"><small class="muted">Used for new incentive rows: Final = Slab × (rate ÷ this) × (size ÷ 200) − Advance. Existing rows keep the rate they were made with.</small></label>
-    <label>Anjanee amount from each down payment (₹)<input id="st_anj" ${AMT_ATTR} value="${st.anjDp}"><small class="muted">Filled in when a DP is saved ("Pay Anjanee Infraspace from this DP"); it can be changed on each payment. Payments already made don't change.</small></label>
+    <label>Anjanee share per plot (₹)<input id="st_anj" ${AMT_ATTR} value="${st.anjDp}"><small class="muted">The whole amount Anjanee Infraspace gets for a plot, paid out of the client's down payment ("Pay Anjanee Infraspace from this DP"). A plot's own total can be changed with the pencil in Land &amp; legal. Payments already made don't change.</small></label>
+    <label>Maintenance to Anjanee per plot (₹)<input id="st_maint" ${AMT_ATTR} value="${st.anjMaint}"><small class="muted">Paid by a separate cheque; filled in when you add a Maintenance payment in Land &amp; legal.</small></label>
   </div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" data-savesettings>Save settings</button></div></div>`;
 };
 function saveSettings() {
   const hold = Number($('#st_hold').value), rate = Number($('#st_rate').value), anj = Number($('#st_anj').value);
-  if (!(anj > 0)) return toast('Enter the Anjanee amount from each down payment.');
+  if (!(anj > 0)) return toast('Enter the Anjanee share per plot.');
+  const maint = Number($('#st_maint').value); if (!(maint > 0)) return toast('Enter the maintenance to Anjanee per plot.');
   if (!(hold > 0)) return toast('Enter the default hold amount.');
   if (!(rate > 0)) return toast('Enter the incentive standard rate.');
-  const before = SET(), next = {...(D.settings || {}), id: 'settings', holdAmount: hold, incRate: rate, anjDp: anj};
-  if (before.holdAmount === hold && before.incRate === rate && Number(before.anjDp) === anj) return toast('Nothing changed.');
+  const before = SET(), next = {...(D.settings || {}), id: 'settings', holdAmount: hold, incRate: rate, anjDp: anj, anjMaint: maint};
+  if (before.holdAmount === hold && before.incRate === rate && Number(before.anjDp) === anj && Number(before.anjMaint) === maint) return toast('Nothing changed.');
   const ops = [];
   if (D.settings) { if (before.holdAmount !== hold) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'holdAmount', value: hold, label: 'Settings · Default hold amount'});
     if (before.incRate !== rate) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'incRate', value: rate, label: 'Settings · Incentive standard rate'});
-    if (Number(before.anjDp) !== anj) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'anjDp', value: anj, label: 'Settings · Anjanee amount from each DP'}); }
+    if (Number(before.anjDp) !== anj) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'anjDp', value: anj, label: 'Settings · Anjanee share per plot'});
+    if (Number(before.anjMaint) !== maint) ops.push({op: 'patch', coll: 'meta', id: 'settings', field: 'anjMaint', value: maint, label: 'Settings · Maintenance to Anjanee per plot'}); }
   else ops.push({op: 'put', coll: 'meta', id: 'settings', data: next}, {op: 'step', type: 'add', data: {what: 'Settings saved', label: `Hold ${inr(hold)} · incentive rate ${inr(rate)}`}});
   sendOps(ops).then(() => { D.settings = next; reindex(); toast('Settings saved'); render(); }).catch(e => toast(e.message));
 }

@@ -12,7 +12,7 @@ with sync_playwright() as p:
     ok('Land & legal' in pg.inner_text('#nav') and 'Land partner' not in pg.inner_text('#nav'), 'menu says "Land & legal" (no "Land partner")')
     # Settings: default amount from each DP
     q("location.hash = '#/settings'"); pg.wait_for_timeout(300)
-    ok(pg.input_value('#st_anj') == '240000', 'Settings has "Anjanee amount from each down payment" = ₹2,40,000')
+    ok(pg.input_value('#st_anj') == '240000' and pg.input_value('#st_maint') == '8000', 'Settings: Anjanee share per plot ₹2,40,000, maintenance ₹8,000')
     # a booked plot with nothing paid to Anjanee yet
     info = q("(() => { const b = D.bookings.find(b => isConvertedBooking(b) && plotOwner[b.plot] && !landReg(b.plot) && D.clients.some(c => c.bookings.includes(b.id) && plotOwner[b.plot] === c.id)); const c = D.clients.find(c => c.bookings.includes(b.id)); return {bid: b.id, cid: c.id, plot: b.plot, name: c.name}; })()")
     paid0 = q(f"clientPaid(clientById['{info['cid']}'])")
@@ -45,18 +45,26 @@ with sync_playwright() as p:
     pg.fill('#na_to', 'Advocate Shah'); pg.click('[data-dlgok]'); pg.wait_for_timeout(1200)
     l = q(f"(l => [l.anjaneePaid, anjSum(anjLegalPays(l)), l.anjaneePays.length])(landReg('{info['plot']}'))")
     ok(l == [280000, 15000, 3], 'a later ₹50,000 to Anjanee adds to the plot (₹2,80,000); legal ₹15,000 kept apart: %s' % l)
-    # total due + remaining
-    q(f"(l => {{ l.anjaneeTotal = 366200; }})(landReg('{info['plot']}'))")
-    ok(q(f"anjRemaining(landReg('{info['plot']}'))") == 86200, 'with Total due to Anjanee ₹3,66,200 the remaining is ₹86,200')
-    old = q("(l => l && [l.plot, anjTotalDue(l), anjRemaining(l)])(D.landowners.find(l => l.plot === '138'))")
-    ok(old and old[1] == 366200, 'old sheet plot 138: total due = paid + remaining from the sheet (%s)' % old)
+    # share: ₹2,40,000 per plot and nothing above (owner, Dec 2026); old sheet "remaining" not used
+    ok(q(f"anjRemaining(landReg('{info['plot']}'))") == -40000, 'share ₹2,40,000: paid ₹2,80,000 shows ₹40,000 extra')
+    old = q("(l => l && [l.plot, anjTotalDue(l), anjRemaining(l)])(D.landowners.find(l => l.anjaneePaid === 240000 && l.anjaneeRemaining === 126200 && !(l.anjaneePays || []).length))")
+    ok(old and old[1] == 240000 and old[2] == 0, 'old sheet plot (paid ₹2,40,000, sheet said ₹1,26,200 remaining): share ₹2,40,000, paid ₹2,40,000, nothing remaining (%s)' % old)
+    q(f"(l => {{ l.anjaneeTotal = 300000; }})(landReg('{info['plot']}'))")
+    ok(q(f"anjRemaining(landReg('{info['plot']}'))") == 20000, "a plot's own share (pencil, ₹3,00,000) is used instead: ₹20,000 remaining")
+    ok(q("(() => { const r = landByPlot(); return Object.values(D.plots).filter(p => plotClass(p)[1] === 'Sold' && !r[p.no]).length; })()") > 0 and q("landTab = 'plots'; location.hash = '#/partner'; render(); document.querySelectorAll('#view tbody tr').length") >= q("D.landowners.length"), 'every sold plot is listed, also ones not in the register yet')
+    # maintenance ₹8,000, separate cheque
+    pg.click('[data-anjpay]'); pg.wait_for_selector('#na_plot'); pg.select_option('#na_kind', 'maint'); pg.select_option('#na_plot', info['plot']); pg.wait_for_timeout(100)
+    ok(pg.input_value('#na_amt') == '8000' and q("$('#na_mode').value") == 'Cheque' and not pg.is_visible('#na_dp'), 'Maintenance: ₹8,000 by cheque filled in, not from a DP')
+    pg.click('[data-dlgok]'); pg.wait_for_timeout(1200)
+    l = q(f"(l => [l.anjaneePaid, anjSum(anjMaintPays(l))])(landReg('{info['plot']}'))")
+    ok(l == [280000, 8000], 'maintenance is kept apart from the share: %s' % l)
     # edit + remove
     pg.click('[data-landtab="pays"]'); pg.wait_for_timeout(300)
     eid = q(f"landReg('{info['plot']}').anjaneePays[1].id"); rid = q(f"landReg('{info['plot']}').id")
     pg.click(f'[data-anjedit="{rid}|{eid}"]'); pg.wait_for_selector('#ae_amt'); pg.fill('#ae_amt', '60000'); pg.click('[data-dlgok]'); pg.wait_for_timeout(1200)
     ok(q(f"landReg('{info['plot']}').anjaneePaid") == 290000, 'editing the ₹50,000 payment to ₹60,000 updates the plot total (₹2,90,000)')
     pg.click(f'[data-anjedit="{rid}|{eid}"]'); pg.wait_for_selector('#ae_amt'); pg.check('#ae_del'); pg.click('[data-dlgok]'); pg.wait_for_timeout(1200)
-    ok(q(f"[landReg('{info['plot']}').anjaneePaid, landReg('{info['plot']}').anjaneePays.length]") == [230000, 2], 'removing it takes it off the plot total')
+    ok(q(f"[landReg('{info['plot']}').anjaneePaid, landReg('{info['plot']}').anjaneePays.length]") == [230000, 3], 'removing it takes it off the plot total')
     # a DP saved earlier without paying Anjanee → "+ Pay Anjanee from DP"
     info2 = q("(() => { const b = D.bookings.find(b => isConvertedBooking(b) && plotOwner[b.plot] && !landReg(b.plot) && D.clients.some(c => c.bookings.includes(b.id) && plotOwner[b.plot] === c.id)); const c = D.clients.find(c => c.bookings.includes(b.id)); return {bid: b.id, cid: c.id, plot: b.plot}; })()")
     q(f"location.hash = '#/client/{info2['cid']}'"); pg.wait_for_timeout(300)
@@ -73,6 +81,6 @@ with sync_playwright() as p:
     ok(q("anjDpDefault()") == 250000 and q(f"landReg('{info2['plot']}').anjaneePaid") == 240000, 'changing the Settings amount to ₹2,50,000 is used for new payments; old ones keep their amount')
     q("location.hash = '#/settings'"); pg.wait_for_timeout(300); pg.fill('#st_anj', '240000'); pg.click('[data-savesettings]'); pg.wait_for_timeout(1000)
     pg.reload(); pg.wait_for_selector('#nav a', timeout=20000)
-    ok(q(f"(l => l.anjaneePaid)(landReg('{info['plot']}'))") == 230000 and q(f"landReg('{info['plot']}').anjaneePays.length") == 2, 'everything is saved on the server')
+    ok(q(f"(l => l.anjaneePaid)(landReg('{info['plot']}'))") == 230000 and q(f"landReg('{info['plot']}').anjaneePays.length") == 3, 'everything is saved on the server')
     ok(not errs, 'no page errors %s' % errs[:3])
     b.close()
