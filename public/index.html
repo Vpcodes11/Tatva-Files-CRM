@@ -19,7 +19,7 @@
   --lapsed:#8a3b33;--lapsed-bg:#f8e6e3;--dev:#6b6a66;--dev-bg:#ecebe7;--none-bg:#f1f0ec;--diff:#6a4bb0;--diff-bg:#efeafb;
   --field:#f5f1eb;--field-h:#f0ebe3;--soft:#faf7f3;--soft2:#fcfaf7;--rowh:#faf9f6;--ghost:#f3efe9;--ghost-h:#e9e3da;--ph:#aaa397;
   --shadow-sm:0 1px 3px rgba(60,40,20,.05);--shadow-md:0 8px 24px rgba(40,25,10,.10);--shadow-lg:0 24px 70px rgba(40,25,10,.28),0 2px 6px rgba(40,25,10,.08);
-  --ring:0 0 0 3px rgba(138,90,43,.22);--ease:.15s ease;
+  --ring:0 0 0 3px rgba(138,90,43,.22);--holdd:#3e2b1c;--holdd2:#5b3f27;--holdd-ink:#f7ead9;--holdd-mut:#cdb79c;--holdd-acc:#e3a23b;--ease:.15s ease;
   --radius:10px;--font:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
 }
 *{box-sizing:border-box}
@@ -415,6 +415,36 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
   .tablecard tfoot td.ftl{flex-basis:100%;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--accent)}
   .tablecard tfoot td:not(.ftl)::before{content:attr(data-l);display:block;font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase}
 }
+
+/* ===== hold forms: plot picker — available tiles + dark "on hold" cards (owner, Dec 2026) ===== */
+.dlg label.pplab{position:relative}
+.ppick{display:grid;gap:10px;margin-top:-6px;min-width:0}
+.pp-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.dlg .ppick .pp-q{flex:1 1 220px;min-width:0}
+.pp-leg{display:flex;gap:12px;font-size:12px;color:var(--ink2);font-weight:600}
+.pp-leg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pp-leg i{width:12px;height:12px;border-radius:4px;display:inline-block}
+.lg-free{background:var(--panel);border:1.5px solid var(--line2)}.lg-hold{background:var(--holdd)}
+.pp-h{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+.pp-h .muted{text-transform:none;letter-spacing:0;font-weight:500}
+.pp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;max-height:208px;overflow:auto;padding:2px}
+.ppt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:48px;padding:6px 4px;border-radius:10px;border:1.5px solid var(--line2);background:var(--panel);cursor:pointer;color:var(--ink);transition:border-color var(--ease),background var(--ease),transform var(--ease)}
+.ppt b{font-size:14px;font-variant-numeric:tabular-nums}.ppt small{font-size:10.5px;color:var(--ink3);font-weight:500}
+@media (hover:hover){.ppt:hover{border-color:var(--accent);background:var(--soft)}}
+.dlg .ppick .pp-q::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+.ppt:active{transform:scale(.97)}
+.ppt.on{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:var(--ring)}.ppt.on small{color:rgba(255,255,255,.8)}
+.ppt:focus-visible{outline:none;box-shadow:var(--ring)}
+.pp-held{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-height:236px;overflow:auto;padding:2px}
+.phc{position:relative;display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,var(--holdd2),var(--holdd));color:var(--holdd-ink);box-shadow:var(--shadow-sm);border-left:4px solid var(--holdd-acc);min-width:0;cursor:not-allowed}
+.phn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:44px;padding:4px 6px;border-radius:8px;background:rgba(255,255,255,.1)}
+.phn span{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--holdd-mut)}.phn b{font-size:17px;line-height:1.1;color:#fff;font-variant-numeric:tabular-nums}
+.phi{display:flex;flex-direction:column;min-width:0;gap:1px;padding-right:56px}
+.phi b{font-size:13.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phi span{font-size:11.5px;color:var(--holdd-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pht{position:absolute;top:8px;right:8px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:var(--holdd-acc);color:#2b1a06}
+.ppick [hidden]{display:none!important}
+@media (max-width:640px){.pp-grid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr));max-height:180px}.pp-held{grid-template-columns:1fr;max-height:200px}}
 </style>
 </head>
 <body>
@@ -1328,7 +1358,7 @@ const openAddVisit = () => {
   <label>Agent * <span class="muted">(choose one or more)</span>${agentChips('')}</label>
   <label>Status${chips('deal', ['Follow up', ...(ROLE() !== 'Agent' ? ['Booked'] : []), 'Lapsed', 'Hold', 'Book'], 'Follow up')}</label>
   <div id="nv_deal" style="display:none;gap:12px">
-    <label>Plot * <span class="muted">(unsold plots only)</span><select id="nv_plot"><option value="">Choose a plot</option>${freePlots().map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
+    <label>Plot * <span class="muted">(unsold plots only)</span><select id="nv_plot" data-plotpick><option value="">Choose a plot</option>${freePlots().map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
     <div class="g2" id="nv_holdf"><label>Hold amount<input id="nv_hamt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="${SET().holdAmount}"></label><label>Hold paid by${modeSel('nv_hmode', 'Cash')}</label></div>
     <div class="g2" id="nv_bookf"><label>Final amount *<input id="nv_final" type="text" inputmode="numeric" class="amt" autocomplete="off" placeholder="Agreed price"></label><label>Booking amount<input id="nv_bamt" type="text" inputmode="numeric" class="amt" autocomplete="off"></label><label>Paid by${modeSel('nv_bmode', 'Cheque')}</label></div>
   </div>
@@ -1350,7 +1380,35 @@ const modeSel = (idn, on) => `<select id="${idn}" data-mode>${OPTS.payMode.map(m
 const MODE_ICO = {cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>', upi: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>', cheque: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 10h7M6 14h4M14.5 14.5l4-4"/>', bank: '<path d="M3 9.5 12 4l9 5.5M5 10v7M9.5 10v7M14.5 10v7M19 10v7M3 20h18"/>', other: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>'};
 const modeIco = m => { const k = /cash/i.test(m) ? 'cash' : /upi|online/i.test(m) ? 'upi' : /cheq/i.test(m) ? 'cheque' : /neft|rtgs/i.test(m) ? 'bank' : 'other'; return `<svg class="ico" viewBox="0 0 24 24">${MODE_ICO[k]}</svg>`; };
 function syncTiles(sel) { const t = sel.parentNode.querySelector(':scope > .modes'); if (t) t.querySelectorAll('[data-modetile]').forEach(b => b.classList.toggle('on', b.dataset.modetile === sel.value)); }
+// Hold forms (owner, Dec 2026): the plot box becomes a picker — available plots as tap tiles, and every plot already on
+// hold shown as a dark card with the holder, agent and hold date, so nobody holds a plot twice. The hidden <select>
+// stays the saved value (and keeps only the available plots).
+function plotPickHtml(sel) {
+  const free = [...sel.options].filter(o => o.value).map(o => o.value);
+  const held = Object.values(D.plots).filter(p => plotClass(p)[1] === 'Hold' && plotBk[p.no] && plotBk[p.no].hold).sort((a, b) => a.sr - b.sr);
+  const tile = no => { const p = D.plots[no] || {}; return `<button type="button" class="ppt" data-pptile="${esc(no)}" data-q="${esc(no)}" title="Plot ${esc(no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}"><b>${esc(no)}</b>${p.area ? `<small>${esc(p.area)}</small>` : ''}</button>`; };
+  const card = p => { const b = plotBk[p.no].hold; const days = b.holdDate ? Math.max(0, Math.round((Date.now() - new Date(b.holdDate)) / 864e5)) : null;
+    return `<div class="phc" data-q="${esc(p.no + ' ' + (b.client || '') + ' ' + (b.by || ''))}" title="Plot ${esc(p.no)} is on hold for ${esc(b.client || '—')}"><div class="phn"><span>Plot</span><b>${esc(p.no)}</b></div>
+      <div class="phi"><b>${esc(b.client || '—')}</b><span>${b.by ? 'Agent: ' + esc(b.by) : 'No agent'}</span><span>${b.holdDate ? 'Since ' + fd(b.holdDate) + (days != null ? ` · ${days} day${days === 1 ? '' : 's'}` : '') : 'Hold date not filled in'}</span></div><i class="pht">On hold</i></div>`; };
+  return `<div class="ppick" data-for="${esc(sel.id)}"><div class="pp-top"><input type="search" class="pp-q" placeholder="Find a plot number or holder name" aria-label="Find a plot" autocomplete="off">
+    <div class="pp-leg"><span><i class="lg-free"></i>Available ${free.length}</span><span><i class="lg-hold"></i>On hold ${held.length}</span></div></div>
+    <div class="pp-h">Available plots <span class="muted">· tap one</span></div><div class="pp-grid">${free.map(tile).join('') || '<p class="muted">No plot is available.</p>'}</div>
+    ${held.length ? `<div class="pp-h">On hold right now <span class="muted">· can't be chosen</span></div><div class="pp-held">${held.map(card).join('')}</div>` : ''}
+    <p class="pp-none muted" hidden>No plot matches.</p></div>`;
+}
+function syncPlotPick(sel) { const pk = sel.closest('label') && sel.closest('label').nextElementSibling; if (!pk || !pk.matches('.ppick')) return;
+  pk.querySelectorAll('[data-pptile]').forEach(t => { const on = t.dataset.pptile === sel.value; t.classList.toggle('on', on); t.setAttribute('aria-pressed', on); }); }
+document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('[data-pptile]'); if (!t) return; e.stopPropagation();
+  const pk = t.closest('.ppick'), sel = document.getElementById(pk.dataset.for); if (!sel || sel.disabled) return;
+  sel.value = t.dataset.pptile; sel.dispatchEvent(new Event('change', {bubbles: true})); syncPlotPick(sel); }, true);
+document.addEventListener('input', e => { if (!e.target.matches || !e.target.matches('.pp-q')) return; const pk = e.target.closest('.ppick'), v = e.target.value.trim().toLowerCase(); let n = 0;
+  pk.querySelectorAll('[data-q]').forEach(x => { const hit = !v || x.dataset.q.toLowerCase().includes(v); x.hidden = !hit; if (hit) n++; });
+  pk.querySelectorAll('.pp-h').forEach(h => { const box = h.nextElementSibling; h.hidden = box && ![...box.querySelectorAll('[data-q]')].some(x => !x.hidden); });
+  pk.querySelector('.pp-none').hidden = n > 0; });
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('select[data-plotpick]')) syncPlotPick(e.target); });
 function prettyForm(root) {
+  root.querySelectorAll('select[data-plotpick]').forEach(sel => { const lab = sel.closest('label'); if (!lab || (lab.nextElementSibling && lab.nextElementSibling.matches('.ppick'))) return;
+    sel.classList.add('vh'); lab.classList.add('pplab'); lab.insertAdjacentHTML('afterend', plotPickHtml(sel)); syncPlotPick(sel); });
   root.querySelectorAll('input.amt').forEach(i => { if (!i.parentNode.classList.contains('money')) { const w = document.createElement('span'); w.className = 'money'; i.before(w); w.appendChild(i); const h = w.nextElementSibling; if (h && h.classList.contains('amtw')) w.appendChild(h); } });
   root.querySelectorAll('select[data-mode]').forEach(sel => { if (sel.parentNode.querySelector(':scope > .modes')) return; sel.classList.add('vh');
     sel.insertAdjacentHTML('afterend', `<div class="modes" role="radiogroup">${[...sel.options].map(o => `<button type="button" role="radio" data-modetile="${esc(o.value)}">${modeIco(o.value)}<span>${esc(o.value)}</span></button>`).join('')}</div>`); syncTiles(sel); });
@@ -1422,7 +1480,7 @@ function flowDlg(ds) {
     ${c0 ? `<div class="note" style="margin:0">This will be added to the existing client folder <b>${esc(c0.name)}</b>.</div>` : ''}
     <div class="g2"><label>Client name *<input id="fh_name" value="${esc(nm)}"${c0 ? ' disabled' : ''}></label><label>Phone<input id="fh_phone" value="${esc(ph)}" inputmode="numeric" maxlength="14"${c0 ? ' disabled' : ''}></label></div>
     <div id="fh_match"></div>
-    <label>Plot * <span class="muted">(only plots that are still unsold: ${free.length})</span><select id="fh_plot"><option value="">Choose a plot</option>${free.map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
+    <label>Plot * <span class="muted">(only plots that are still unsold: ${free.length})</span><select id="fh_plot" data-plotpick><option value="">Choose a plot</option>${free.map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
     <div class="g2"><label>Hold amount<input id="fh_amt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="${SET().holdAmount}"></label><label>Hold date *<input id="fh_date" type="date" value="${today()}"></label></div>
     <div class="g2"><label>Paid by${modeSel('fh_mode', 'Cash')}</label><span></span></div><label>Agent <span class="muted">(choose one or more)</span>${agentChips(v ? v.by : '', 'fh_by')}</label>
     <label>Note<input id="fh_note" placeholder="Optional"></label>`, 'Save hold', () => {
