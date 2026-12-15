@@ -30,7 +30,7 @@ with sync_playwright() as p:
     ok(l and l['paid'] == 230000 and l['n'] == 1 and l['e']['fromPay'] == dp['id'] and l['e']['kind'] == 'land' and l['e']['cid'] == info['cid'] and l['e']['amount'] == 230000, 'DP saved and ₹2,30,000 to Anjanee stored for the plot, linked to that DP: %s' % l)
     ok(q(f"clientPaid(clientById['{info['cid']}'])") == paid0 + 500000, "the client's Paid till now counts the whole DP (paying Anjanee doesn't change it)")
     t = pg.inner_text('#view')
-    ok('₹2,30,000 from this DP' in t, 'client folder shows "Paid to Anjanee Infraspace Limited: ₹2,30,000 from this DP"')
+    ok('₹2,30,000 paid from this DP' in t and 'land share' in t.lower(), 'client folder Anjanee card: "₹2,30,000 paid from this DP"')
     # the land page
     q("location.hash = '#/partner'"); pg.wait_for_timeout(400)
     t = pg.inner_text('#view')
