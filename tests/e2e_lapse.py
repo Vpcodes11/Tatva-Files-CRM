@@ -33,7 +33,10 @@ with sync_playwright() as p:
     ok([bk(bid, 'outcome'), bk(bid, 'lapseReason'), bk(bid, 'refunded'), bk(bid, 'refundAmount'), bk(bid, 'refundMode')] == ['Lapsed', 'client backed out', 'Refunded', 150000, 'UPI / Online'], 'booking: Lapsed, reason, part refund saved')
     ok(q(f"plotClass(D.plots['{pl}'])[1]") == 'Unsold' and q(f"clientStatus(clientById['{cid}'])[0]") == 'Lapsed', 'plot is Unsold again and the client is Lapsed')
     ok(stat('Paid till now') == '₹51,100' and pay_total() == '₹51,100' and '−₹1,50,000' in q("[...document.querySelectorAll('tbody')].pop().innerText"), 'Paid till now ₹51,100; the refund is a −₹1,50,000 row in Payments')
-    ok('Kept by the company: ₹51,100' in q("document.querySelector('.pcols').innerText") and 'client backed out' in q("document.querySelector('#view').innerText"), 'folder shows the kept amount and the reason')
+    ok([x for x in q("[...document.querySelectorAll('.rfsum b')].map(x => x.textContent)")] == ['₹2,01,100', '₹1,50,000', '₹51,100'] and q("document.querySelector('.rfhead .badge').textContent") == 'Part refunded' and 'client backed out' in q("document.querySelector('#view').innerText"), 'folder Refund section: Paid ₹2,01,100 · Refunded ₹1,50,000 · Kept ₹51,100, Part refunded, and the reason')
+    a.click('[data-refund]'); a.wait_for_timeout(300); ok(q("document.querySelector('#fl_ramt').value") == '51100', 'the second refund form offers what is left (₹51,100)'); a.select_option('#fl_rmode', 'Cash'); a.click('[data-dlgok]'); a.wait_for_timeout(1500); reload(h)
+    ok(q("[...document.querySelectorAll('.rfsum b')].map(x => x.textContent)") == ['₹2,01,100', '₹2,01,100', '₹0'] and q("document.querySelector('.rfhead .badge').textContent") == 'Fully refunded' and q("document.querySelectorAll('.rflist > div').length") == 2 and not q("!!document.querySelector('[data-refund]')"), '"+ Add refund" adds a second refund: both listed, Fully refunded, nothing left to refund')
+    ok(stat('Paid till now') == '₹0', 'after both refunds Paid till now is ₹0')
     go('#/plots'); ok(q(f"TABLES.plots.cols.find(c => c.k === 'booking').get(D.plots['{pl}'])") == 'Available', 'Plots: the plot shows Available')
 
     # 2. booked, then lapsed with a full refund (Admin / Super admin)

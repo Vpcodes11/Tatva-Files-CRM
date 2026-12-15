@@ -130,6 +130,17 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .dlg .mdet{grid-template-columns:repeat(2,minmax(0,1fr))}.dlg .g2>label{min-width:0}
 .amtw{display:block;font-size:11.5px;color:var(--accent);margin-top:3px;min-height:0}
 .grid2 .kv.hnote{grid-column:1/-1}
+.rfnote{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.rfnote span{flex:1 1 240px;min-width:0}
+.rfsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:2px}
+.rfsum>div{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.rfsum small{display:block;font-size:11.5px;color:var(--ink3)}.rfsum b{font-size:16px;font-variant-numeric:tabular-nums}
+.rfsum>div:last-child b{color:var(--accent)}
+.rfhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 6px;font-size:12.5px}.rfhead .btn{margin-left:auto}
+.rflist{display:grid;gap:4px}
+.rflist>div{display:flex;gap:12px;align-items:baseline;padding:7px 10px;border-radius:10px;background:var(--lapsed-bg);font-size:13px}
+.rflist .d{white-space:nowrap;color:var(--ink2)}.rflist .m{flex:1;min-width:0;color:var(--ink2);overflow-wrap:anywhere}.rflist b{white-space:nowrap;color:var(--lapsed)}
+@media (max-width:480px){.rfsum{grid-template-columns:1fr 1fr}.rfsum>div:last-child{grid-column:1/-1}}
 .dlg .sec2{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);margin:4px 0 -4px;padding-top:10px;border-top:1px solid var(--line)}.dlg .db>.sec2:first-child{border-top:none;padding-top:0;margin-top:0}
 .dlg .g2{align-items:start}
 /* forms on a page (Settings): the same soft filled boxes as the pop-up forms */
@@ -1458,7 +1469,7 @@ function toggleRefund(bid) {
   const b = bookingById[bid]; if (!b || !isLapsedBooking(b) || saving) return;
   const on = !isRefunded(b); const label = describe('bookings', b);
   const c = D.clients.find(x => x.bookings.includes(b.id));
-  if (on && c) return flowDlg({flow: 'refund', bid: b.id, cid: c.id});
+  if (c) return flowDlg({flow: 'refund', bid: b.id, cid: c.id}); // "+ Add refund": a refund form every time (refunds can come in parts)
   if (!on && refundPays(b).length) return toast('This refund is saved in the Payments list below. Change its amount there.');
   const ch = [['refunded', on ? 'Refunded' : 'Not Refunded']];
   if (on && b.refundAmount == null && b.holdAmount) ch.push(['refundAmount', b.holdAmount]);
@@ -1681,13 +1692,6 @@ V.client = id => {
   const plotCard = p => {
     const bp = bks.filter(x => x.plot === p); const b = bp.find(isConvertedBooking) || bp.find(x => /hold/i.test(x.outcome || '')) || bp[bp.length - 1]; const d = owned.includes(p) ? D.dastavej[p] : null; const r = owned.includes(p) ? D.registry[p] : null; const pl = D.plots[p];
     const hold = b && /hold/i.test(b.outcome || '');
-    const kept = b => Math.max(0, clientPaid(c, b.plot));
-    const refund = b => isLapsedBooking(b) ? `<button type="button" class="tgl${isRefunded(b) ? ' on' : ''}" data-refund="${esc(b.id)}" title="${isRefunded(b) ? 'Refunded' : 'Click to record a refund'}"><i></i>${isRefunded(b) ? 'Refunded' : 'Not refunded'}</button>${b.lapsedOn ? `<div class="muted" style="font-weight:400;font-size:12px;margin-top:3px">Kept by the company: ${inr(kept(b))}</div>` : ''}`
-      : '<span class="muted" style="font-weight:400;font-size:12.5px">Only after the plot is lapsed</span>';
-    const rps = b => refundPays(b);
-    const rf = (b, f, kind, opt) => !isRefunded(b) ? '<span class="muted">—</span>' // filled in once Refund is on
-      : rps(b).length ? (f === 'refundAmount' ? inr(rps(b).reduce((a, p) => a + (p.amount || 0), 0)) : esc([...new Set(rps(b).map(p => p.mode).filter(Boolean))].join(', ') || '—')) // from the Refund payments
-      : ed('bookings', b, f, kind, opt);
     const dpCells = b => { const ents = dpEntries(b), pays = ents.filter(x => !x.typed), last = ents[ents.length - 1] || {};
       const add = isLapsedBooking(b) ? '' : `<div><button class="btn small" style="margin-top:4px" data-flow="dp" data-bid="${esc(b.id)}" data-cid="${esc(id)}">+ Add DP</button></div>`;
       const pop = ents.length ? `<div class="dpop"><b style="display:block;margin-bottom:6px">DP payments · plot ${esc(b.plot || '')}</b><table><tbody>${ents.map(x => `<tr${x.returned ? ' class="x" title="Cheque returned: not counted"' : ''}><td>${fd(x.date)}</td><td>${esc(x.mode || '—')}</td><td class="muted">${x.typed ? 'on the booking' : esc(x.note || '')}</td><td class="r">${inr(x.amount)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="r">${inr(dpTotal(b))}</td></tr></tfoot></table></div>` : '';
@@ -1703,9 +1707,27 @@ V.client = id => {
         ['Booking mode', ed('bookings', b, 'bookingMode', 'select', 'payMode', val(normMode(b.bookingMode))) + `<span hidden data-own-label>${DETAIL_FIELDS.map(f => ed('bookings', b, f)).join('')}</span>`], // proof boxes kept for the pencil
         ...(() => { const d = detailsFor(b.bookingMode); return d.length ? [...d.map(([f, l]) => [l, ed('bookings', b, f)]), ...Array(3 - d.length).fill(['', ''])] : []; })(), // proof of the booking payment, for its mode (cheque: name / number / bank)
         ...dpCells(b)]).replace('<div class="kv"><small>Hold note</small>', '<div class="kv hnote"><small>Hold note</small>')}${anjRow(b)}` : ''; // one block, so its one pencil edits every row
-    // right side, under MOU: refund and loan
-    const rl = b ? `<div class="psub">Refund and loan</div>${kv3([['Refund', refund(b)], ['Refund amount', rf(b, 'refundAmount', 'money')], ['Refund mode', rf(b, 'refundMode', 'select', 'payMode')],
-        ['Loan', ed('bookings', b, 'loan', 'select', 'loan') + (/avail/i.test(b.loan || '') && !/not/i.test(b.loan || '') || b.loanBank ? `<div style="font-weight:400;font-size:12.5px;margin-top:2px"><span class="muted">Bank: </span>${ed('bookings', b, 'loanBank')}</div>` : '')], ['Loan amount', ed('bookings', b, 'loanAmount', 'money')], ['EMI', ed('bookings', b, 'emi', 'money')]])}` : '';
+    // right side, under MOU (owner, Dec 2026: "separate the refund and loan completely and have a proper way for refund"):
+    // Refund = what happens to the client's money when the plot lapses; Loan = the client's bank loan.
+    const refBlock = b => {
+      if (!b) return '';
+      if (!isLapsedBooking(b)) {
+        const lock = docLock(c, b), can = canLapse(c, b) && ROLE() !== 'Agent';
+        return `<div class="psub">Refund</div><div class="rfnote"><span>${lock ? `No refund: the plot can no longer be lapsed (${esc(lock)}).` : `No refund while the plot is ${isConvertedBooking(b) ? 'booked' : 'on hold'}. If the client backs out, lapse the plot — the lapse form records the refund (none, full or part).`}</span>${can ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapse &amp; refund</button>` : ''}</div>`;
+      }
+      const rp = refundPays(b), out = rp.reduce((a, p) => a + (p.amount || 0), 0);
+      const typed = !rp.length && isRefunded(b) ? Number(b.refundAmount) || 0 : 0; // old sheet: refund typed on the booking, no payment entry
+      const refunded = out + typed, kept = Math.max(0, Math.round(clientPaid(c, b.plot)) - typed), total = kept + refunded;
+      const st = refunded <= 0 ? ['Not refunded', 'b-lapsed'] : kept > 0 ? ['Part refunded', 'b-hold'] : ['Fully refunded', 'b-sold'];
+      return `<div class="psub">Refund</div>
+        <div class="rfsum"><div><small>Paid for the plot</small><b>${inr(total)}</b></div><div><small>Refunded</small><b>${inr(refunded)}</b></div><div><small>Kept by the company</small><b>${inr(kept)}</b></div></div>
+        <div class="rfhead"><span class="badge ${st[1]}">${st[0]}</span><span class="muted">Lapsed${b.lapsedOn ? ' ' + fd(b.lapsedOn) : ''}${b.lapseReason ? ' · ' + esc(b.lapseReason) : ''}</span>${kept > 0 && ROLE() !== 'Agent' ? `<button class="btn small" data-refund="${esc(b.id)}">+ Add refund</button>` : ''}</div>
+        ${rp.length ? `<div class="rflist">${rp.map(p => `<div><span class="d">${fd(p.date)}</span><span class="m">${esc(normMode(p.mode) || '—')}${detailText(p, p.mode) ? ' · ' + esc(detailText(p, p.mode)) : ''}${p.note ? ' · ' + esc(p.note) : ''}</span><b>−${inr(p.amount)}</b></div>`).join('')}</div>`
+          : typed ? `<div class="rflist"><div><span class="d">${fd(b.refundDate)}</span><span class="m">Typed in the old sheet · ${ed('bookings', b, 'refundMode', 'select', 'payMode')}</span><b>−${ed('bookings', b, 'refundAmount', 'money')}</b></div></div>` : ''}`;
+    };
+    const loanBlock = b => { if (!b) return ''; const has = /avail/i.test(b.loan || '') && !/not/i.test(b.loan || '') || b.loanBank;
+      return `<div class="psub">Loan</div>${kv3([['Loan', ed('bookings', b, 'loan', 'select', 'loan') + (has ? `<div style="font-weight:400;font-size:12.5px;margin-top:2px"><span class="muted">Bank: </span>${ed('bookings', b, 'loanBank')}</div>` : `<span hidden data-own-label>${ed('bookings', b, 'loanBank')}</span>`)], ['Loan amount', ed('bookings', b, 'loanAmount', 'money')], ['EMI', ed('bookings', b, 'emi', 'money')]])}`; };
+    const rl = refBlock(b) + loanBlock(b);
     // MOU and dastavej, one block with one pencil: "MOU" (Opted / Not opted) on its own line (+ Payment plan when
     // Opted), then the six MOU boxes (only when Opted), then the dastavej row. When Not opted the MOU boxes stay in the
     // page hidden, so the pencil can show them as soon as Opted is chosen.
