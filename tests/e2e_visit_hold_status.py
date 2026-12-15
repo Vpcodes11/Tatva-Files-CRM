@@ -22,4 +22,10 @@ with sync_playwright() as p:
     a.click('[data-pptile] >> nth=0'); pl = q("document.querySelector('#fh_plot').value"); a.click('[data-dlgok]'); a.wait_for_timeout(1500)
     a.reload(); a.wait_for_selector('#nav a')
     ok(q(f"vStatus(IDX.visits['{vid}'])[0]") == 'Hold' and q(f"plotClass(D.plots['{pl}'])[1]") == 'Hold', f'saved: the visit shows Hold and plot {pl} is on hold')
+    # the Site visits Status filter always offers Hold (and every other status), even when none is on hold right now
+    go('#/visits'); q("listView.visitsLapsed = false; render()"); a.wait_for_timeout(300)
+    a.click("#view thead th:has-text('Status') .fbtn"); a.wait_for_timeout(300)
+    vals = q("[...document.querySelectorAll('.plist input')].map(i => i.value)")
+    ok(all(x in vals for x in ['Follow up 1', 'Follow up 2', 'Follow up 3', 'Follow up 4', 'Hold', 'Booked']), 'Status filter lists every status, Hold included: %s' % vals)
+    a.mouse.click(5, 500); a.wait_for_timeout(200)
     ok(not errs, 'no page errors (%s)' % errs[:3])

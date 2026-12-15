@@ -261,6 +261,7 @@ td.pcell,th.pcell{width:30px;padding-left:0!important;padding-right:6px!importan
 .pop a{color:var(--accent);cursor:pointer}
 .plist{max-height:240px;overflow:auto;padding:2px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .plist label{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}.plist label span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.plist label.zero{opacity:.55}
 .pfoot{justify-content:flex-end;padding:8px 12px 2px;gap:8px}
 @media (max-width:900px){.app{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:14px}}
 /* screen sizes: headers may wrap, tighter cells on smaller screens, a shadow shows when a table scrolls sideways */
@@ -1219,6 +1220,7 @@ function openPop(btn) {
   const [key, ck] = btn.dataset.cf.split('|'); const T = TABLES[key]; const c = T.cols.find(x => x.k === ck); const st = CF[key];
   const pass = r => T.cols.every(x => x.k === ck || !isActive(st.f[x.k]) || colMatch(x, r, st.f[x.k]));
   const counts = new Map(); T.rows.filter(pass).forEach(r => valuesOf(c, r).forEach(v => counts.set(v, (counts.get(v) || 0) + 1)));
+  if (c.allVals) c.allVals(key).forEach(v => { if (!counts.has(v)) counts.set(v, 0); }); // e.g. Site visits Status: Hold is always offered, even when no visit is on hold right now
   let vals = [...counts.keys()];
   const rank = v => v === BLANK ? 2 : v === 'Date not clear' ? 1 : 0;
   if (c.order) vals.sort((a, b) => (c.order.indexOf(a) + 1 || 99) - (c.order.indexOf(b) + 1 || 99));
@@ -1238,7 +1240,7 @@ function openPop(btn) {
     <div class="psec">Filter by values${c.type === 'date' ? ' (month)' : ''}</div>
     <div style="padding:0 12px"><input type="search" id="psearch" placeholder="Search" style="width:100%"></div>
     <div class="row" style="padding:6px 12px;gap:12px;font-size:12.5px"><a data-pop="all">Select all</a><a data-pop="none">Clear</a><span class="muted" style="margin-left:auto">${vals.length} values</span></div>
-    <div class="plist">${vals.map(v => `<label data-v="${esc(v.toLowerCase())}"><input type="checkbox" value="${esc(v)}" ${checked(v) ? 'checked' : ''}> <span>${show(v)}</span><span class="muted" style="margin-left:auto">${counts.get(v)}</span></label>`).join('')}</div>
+    <div class="plist">${vals.map(v => `<label data-v="${esc(v.toLowerCase())}"${counts.get(v) ? '' : ' class="zero" title="None right now"'}><input type="checkbox" value="${esc(v)}" ${checked(v) ? 'checked' : ''}> <span>${show(v)}</span><span class="muted" style="margin-left:auto">${counts.get(v)}</span></label>`).join('')}</div>
     <div class="row pfoot"><button class="btn small" data-pop="cancel">Cancel</button><button class="btn small primary" data-pop="ok">OK</button></div></div>`;
   pop = {key, ck, all: vals};
   $('#psearch').addEventListener('input', e => { const s = e.target.value.toLowerCase(); document.querySelectorAll('.plist label').forEach(l => l.style.display = l.dataset.v.includes(s) ? '' : 'none'); });
@@ -1292,7 +1294,7 @@ V.visits = () => {
     {k: 'name', label: 'Name', nofilter: true, get: v => v.name, cell: v => `<b>${ed('visits', v, 'name')}</b>`},
     {k: 'phone', label: 'Phone', nofilter: true, get: v => v.phone, cell: v => ed('visits', v, 'phone')},
     {k: 'by', label: 'Agent', get: v => v.by, multi: v => agentsOf(v.by), cell: v => ed('visits', v, 'by', 'select', 'agents')},
-    {k: 'status', label: 'Status', order: VISIT_STATUSES, get: v => vStatus(v)[0], cell: v => ed('visits', v, 'status', 'select', 'visitStatus', `<span class="badge ${vStatus(v)[1]}">${vStatus(v)[0]}</span>`)},
+    {k: 'status', label: 'Status', order: VISIT_STATUSES, allVals: key => key === 'visits' ? ['Follow up 1', 'Follow up 2', 'Follow up 3', 'Follow up 4', 'Hold', 'Booked'] : ['Lapsed'], get: v => vStatus(v)[0], cell: v => ed('visits', v, 'status', 'select', 'visitStatus', `<span class="badge ${vStatus(v)[1]}">${vStatus(v)[0]}</span>`)},
     {k: 'remark', label: 'Remark', nofilter: true, get: v => v.remark, cell: v => `<div class="rcell">${latestRemarkHtml(v)}<button type="button" class="addq" data-fu="${esc(v.id)}" title="Add a follow-up (FU1–FU4) to this visit">+ FU</button></div>`}
   ];
   const lapsedVisits = D.visits.filter(isLapsedVisit);
