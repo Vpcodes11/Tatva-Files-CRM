@@ -898,7 +898,7 @@ function plotClass(p) {
 // record shows up in every agent list straight away.
 const allAgents = () => [...new Set([...D.visits, ...D.bookings, ...D.incentives].flatMap(x => agentsOf(x.by)))].filter(a => a !== 'Company').sort();
 const OPTS = {
-  visitStatus: ['Follow up 1', 'Follow up 2', 'Follow up 3', 'Follow up 4', 'Booked', 'Lapsed'],
+  visitStatus: ['Follow up 1', 'Follow up 2', 'Follow up 3', 'Follow up 4', 'Hold', 'Booked', 'Lapsed'],
   get agents() { return [...allAgents(), 'Company']; },
   get incAgents() { return [...allAgents().filter(a => !/pratik/i.test(a)), 'Company']; }, // QA BUG-006: Company bookings too
   outcome: ['Plot On Hold', 'Booked', 'Lapsed'],
@@ -1090,6 +1090,15 @@ document.addEventListener('click', e => {
     const POS = {incentives: {size: 'Plot size', sellAmount: 'Sold-at amount', slab: 'Slab'}, plots: {area: 'Plot size'}, bookings: {finalAmount: 'Final amount'}};
     const neg = changes.find(({x, nv}) => (POS[x.coll] || {})[x.f] && nv != null && !(Number(nv) > 0));
     if (neg) { $('#dlg_err').textContent = POS[neg.x.coll][neg.x.f] + ' must be a number greater than zero.'; return; }
+    // "Hold" in a visit's Status (owner, Dec 2026): a hold needs a plot, so it is not saved as a word — the other changes
+    // are saved and the "Take hold" form (plot picker) opens for this visit
+    const holdCh = changes.find(({x, nv}) => x.coll === 'visits' && x.f === 'status' && nv === 'Hold');
+    let thenHold = null;
+    if (holdCh) {
+      if (holdCh.x.o.client && clientById[holdCh.x.o.client]) { $('#dlg_err').textContent = 'This visit is already in a client folder: take another hold from the folder ("+ Hold another plot").'; return; }
+      changes.splice(changes.indexOf(holdCh), 1); thenHold = holdCh.x.id;
+      if (!changes.length) { closeDlg(); flowDlg({flow: 'hold', vid: thenHold}); return; }
+    }
     const badBook = changes.find(({x, nv}) => x.coll === 'visits' && x.f === 'status' && nv === 'Booked' && !visitHasBooking(x.o));
     if (badBook) { $('#dlg_err').textContent = 'A visit becomes Booked only when its plot is booked: use "Take hold", then "Booked" in the client folder.'; return; }
     if (!changes.length) { closeDlg(); return; }
@@ -1108,7 +1117,7 @@ document.addEventListener('click', e => {
     const btn = $('[data-dlgok]'); btn.disabled = true; btn.textContent = 'Saving…';
     sendOps(ops).then(() => {
       changes.forEach(({x, nv}) => { setF(x.coll, x.o, x.f, nv); editedSet.add(x.coll + '|' + x.id + '|' + x.f); });
-      closeDlg(); render(); toast(changes.length === 1 ? 'Saved 1 change' : 'Saved ' + changes.length + ' changes');
+      closeDlg(); render(); toast(changes.length === 1 ? 'Saved 1 change' : 'Saved ' + changes.length + ' changes'); if (thenHold) flowDlg({flow: 'hold', vid: thenHold});
     }).catch(e => { btn.disabled = false; btn.textContent = 'Save'; $('#dlg_err').textContent = e.message; });
   }, fields.length > 3);
   if (delBtn) $('.dlg .df').insertAdjacentHTML('afterbegin', delBtn.replace('class="btn danger"', 'class="btn danger left"'));
