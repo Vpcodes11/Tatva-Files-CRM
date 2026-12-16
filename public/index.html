@@ -156,6 +156,10 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .anjcard{grid-column:1/-1;margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--soft);display:grid;gap:10px;min-width:0}
 .anj-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .anj-h small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}.anj-h b{font-size:14px}
+.anj-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.anj-t{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0;display:grid;gap:6px;align-content:start}
+.anj-th{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 6px;font-size:12px;font-weight:700;color:var(--ink2)}.anj-th span{white-space:nowrap}.anj-th .badge{font-size:10.5px}
+.anj-t>b{font-size:16px;font-variant-numeric:tabular-nums}.anj-t>b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3)}.anj-t small{font-size:11.5px;color:var(--ink3);line-height:1.45;overflow-wrap:anywhere}.anj-t small b.rem{color:var(--accent)}
+
 .anj-s{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .anj-s>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 11px;min-width:0}
 .anj-s small{display:block;font-size:11.5px;color:var(--ink3)}.anj-s b{font-size:15px;font-variant-numeric:tabular-nums}.anj-s .rem b{color:var(--accent)}
@@ -2304,19 +2308,50 @@ const anjEntries = (anj, no, date, pid, cid, owner) => (anj.lines || [anj]).forE
 // client folder, under the DP row of a Booked plot: what was paid to Anjanee for this plot (from this client's DP and in all)
 const anjRow = b => {
   if (!b || !isConvertedBooking(b) || !b.plot || ME.role === 'Agent') return '';
-  const l = landReg(b.plot), outs = D.payments.filter(p => p.dpOf === b.id).flatMap(p => anjOfPay(p.id)), mine = outs.filter(p => p.kind === 'land'), extra = outs.filter(p => p.kind !== 'land'), hasDp = D.payments.some(p => p.dpOf === b.id && received(p));
+  const l = landReg(b.plot), dps = D.payments.filter(p => p.dpOf === b.id && received(p)), outs = dps.flatMap(p => anjOfPay(p.id)), hasDp = dps.length;
   if (!l && !hasDp) return '';
-  // a card (owner, Dec 2026: "fix this into modern ui"): share · paid · remaining (+ maintenance), a progress bar, what
-  // came from this DP, and the button / link
-  const due = anjTotalDue(l), paid = (l && l.anjaneePaid) || 0, rem = Math.max(0, anjRemaining(l)), maint = anjSum(anjMaintPays(l)), fromDp = anjSum(mine);
-  const pct = due > 0 ? Math.min(100, Math.round(paid / due * 100)) : 0;
-  const st = rem <= 0 && paid > 0 ? ['Share fully paid', 'b-sold'] : paid > 0 ? ['Part paid', 'b-hold'] : ['Not paid yet', 'b-none'];
-  return `<div class="anjcard"><div class="anj-h"><div><small>Land share</small><b>${esc(ANJ_NAME)}</b></div><span class="badge ${st[1]}">${st[0]}</span></div>
-    <div class="anj-s"><div><small>Share</small><b>${inr(due)}</b></div><div><small>Paid</small><b>${inr(paid)}</b></div><div class="rem"><small>Remaining</small><b>${inr(rem)}</b></div>${maint ? `<div><small>Maintenance</small><b>${inr(maint)}</b></div>` : ''}</div>
-    <div class="anj-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" title="${pct}% of the share paid"><i style="width:${pct}%"></i></div>
-    <div class="anj-f"><span class="muted">${mine.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid from this DP (${mine.map(p => fd(p.date)).join(', ')})${extra.length ? ` · also ${extra.map(p => (p.kind === 'maint' ? 'maintenance' : p.vakil ? 'vakil fees' : 'legal') + ' ' + inr(p.amount)).join(', ')}` : ''}` : hasDp ? 'Nothing paid to Anjanee from this DP yet' : 'No DP received yet'}</span>
-      ${hasDp && !outs.length ? `<button class="btn small" data-anjdp="${esc(b.id)}">+ Pay Anjanee from DP</button>` : ''}<a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
+  // one card for everything paid out of the DP (owner, Dec 2026: land share, maintenance and vakil fees "in one proper
+  // way"): Land share (cheque to Anjanee) · Maintenance (cheque to Anjanee) · Vakil fees, then what came from this DP
+  const due = anjTotalDue(l), paid = (l && l.anjaneePaid) || 0, rem = Math.max(0, anjRemaining(l)), pct = due > 0 ? Math.min(100, Math.round(paid / due * 100)) : 0;
+  const mPays = anjMaintPays(l), mPaid = anjSum(mPays), mDue = anjMaintDefault(), vPays = anjLegalPays(l), vPaid = anjSum(vPays);
+  const chq = ps => ps.filter(p => p.payRef).map(p => 'Cheque ' + esc(p.payRef) + (p.payBank ? ' · ' + esc(p.payBank) : '')).join('<br>');
+  const badge = (t, c) => `<span class="badge ${c}">${t}</span>`;
+  const landB = rem <= 0 && paid > 0 ? badge('Fully paid', 'b-sold') : paid > 0 ? badge('Part paid', 'b-hold') : badge('Not paid', 'b-none');
+  const mB = mPaid >= mDue ? badge('Paid', 'b-sold') : mPaid ? badge('Part paid', 'b-hold') : badge('Not paid', 'b-none');
+  const fromDp = anjSum(outs);
+  return `<div class="anjcard"><div class="anj-h"><div><small>Paid out of the DP</small><b>Anjanee Infraspace &amp; vakil</b></div>${hasDp ? `<button class="btn small" data-anjdp="${esc(b.id)}">+ Pay from DP</button>` : ''}</div>
+    <div class="anj-3">
+      <div class="anj-t"><div class="anj-th"><span>Land share</span>${landB}</div><b>${inr(paid)} <i>of ${inr(due)}</i></b>
+        <div class="anj-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" title="${pct}% of the share paid"><i style="width:${pct}%"></i></div>
+        <small>${rem > 0 ? `Remaining <b class="rem">${inr(rem)}</b>` : 'Nothing remaining'}${chq(anjLandPays(l)) ? '<br>' + chq(anjLandPays(l)) : ''}</small></div>
+      <div class="anj-t"><div class="anj-th"><span>Maintenance</span>${mB}</div><b>${inr(mPaid)} <i>of ${inr(mDue)}</i></b>
+        <small>Cheque to Anjanee${chq(mPays) ? '<br>' + chq(mPays) : ''}</small></div>
+      <div class="anj-t"><div class="anj-th"><span>Vakil fees</span>${vPays.length ? badge(vPays.length === 1 ? '1 payment' : vPays.length + ' payments', 'b-sold') : badge('None yet', 'b-none')}</div><b>${inr(vPaid)}</b>
+        <small>${vPays.length ? vPays.map(p => esc(p.paidTo || 'Vakil') + (p.note && p.note !== 'Vakil fees' ? ' · ' + esc(p.note) : '') + (p.mode ? ' · ' + esc(p.mode) : '')).join('<br>') : 'Lawyer\'s fees for the documents'}</small></div>
+    </div>
+    <div class="anj-f"><span class="muted">${outs.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid out of this client's DP (${[...new Set(outs.map(p => fd(p.date)))].join(', ')})` : hasDp ? 'Nothing paid out of this DP yet' : 'No DP received yet'}</span><a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
 };
+// "+ Pay from DP" on the client folder: the same "Paid out of this DP" panel as the DP form, for a DP already saved
+function dpOutDlg(bid) {
+  const b = bookingById[bid]; if (!b) return;
+  const dps = D.payments.filter(p => p.dpOf === bid && received(p)).sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+  if (!dps.length) return toast('No DP received for this plot yet — use "+ Add DP".');
+  const left = p => p.amount - anjSum(anjOfPay(p.id)), free = dps.find(p => !anjOfPay(p.id).length) || dps[0];
+  const c = D.clients.find(x => (x.bookings || []).includes(bid));
+  openDlg('Pay out of the DP · plot ' + esc(b.plot), esc(c ? c.name : '') + ' · land share and maintenance by cheque to Anjanee, and vakil fees', `
+    <div class="g2"><label>From which DP *<select id="po_dp">${dps.map(p => `<option value="${esc(p.id)}"${p === free ? ' selected' : ''}>DP ${esc(inr(p.amount))} · ${esc(dmy(p.date))}${anjOfPay(p.id).length ? ' · ' + esc(inr(left(p))) + ' left' : ''}</option>`).join('')}</select></label>
+    <label>Date paid *<input type="date" id="po_date" value="${today()}"></label></div><input type="hidden" id="po_dpamt" value="${left(free)}">
+    ${anjDpBox('po', b.plot)}`, 'Save', () => {
+    const err = m => { $('#dlg_err').textContent = m; return false; };
+    const p = dps.find(x => x.id === $('#po_dp').value), date = $('#po_date').value; if (!date) return err('Enter the date paid.');
+    const anj = anjDpRead('po', left(p)); if (anj && anj.error) return err(anj.error.replace('the DP (', 'what is left of the DP (')); if (!anj) return err('Tick at least one line: land share, maintenance or vakil fees.');
+    const sn = snap(); anjEntries(anj, b.plot, date, p.id, c ? c.id : null, c ? c.name : null);
+    closeDlg(); commit(sn, [{type: 'add', what: 'Paid out of the DP', label: 'Plot ' + b.plot + ' · ' + anj.lines.map(x => KIND_LABEL[x.kind] + ' ' + inr(x.amount)).join(', '), amount: anj.amount, cid: c ? c.id : undefined}], inr(anj.amount) + ' paid out of the DP saved for plot ' + b.plot);
+  });
+  anjDpWire('po', '#po_dpamt');
+  $('#po_dp').addEventListener('change', () => { const p = dps.find(x => x.id === $('#po_dp').value), h = $('#po_dpamt'); h.value = left(p); h.dispatchEvent(new Event('input', {bubbles: true})); });
+  $('#po_dpamt').dispatchEvent(new Event('input', {bubbles: true}));
+}
 let landTab = 'plots';
 V.partner = () => {
   // every sold plot owes Anjanee its share: register records + sold plots not in the register yet (shown without pencils)
@@ -3043,7 +3078,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-addinc]')) { incentiveDlg(); return; }
   const rg = t.closest('[data-reg]'); if (rg) { e.preventDefault(); registerDlg(rg.dataset.reg); return; }
   if (t.closest('[data-anjpay]')) { anjaneeDlg(); return; }
-  const ad = t.closest('[data-anjdp]'); if (ad) { const b = bookingById[ad.dataset.anjdp]; if (b) anjaneeDlg({plot: b.plot, fromDp: true, title: 'Pay Anjanee from the DP · plot ' + b.plot}); return; }
+  const ad = t.closest('[data-anjdp]'); if (ad) { dpOutDlg(ad.dataset.anjdp); return; }
   const ae = t.closest('[data-anjedit]'); if (ae) { const [rid, pid] = ae.dataset.anjedit.split('|'); anjEditDlg(rid, pid); return; }
   const lt = t.closest('[data-landtab]'); if (lt) { landTab = lt.dataset.landtab; render(); return; }
   const mr = t.closest('[data-mkrec]'); if (mr) { const [k, pn, cid] = mr.dataset.mkrec.split('|'); mkDocRec(k, pn, cid); return; }
