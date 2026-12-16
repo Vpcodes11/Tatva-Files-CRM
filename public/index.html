@@ -153,6 +153,12 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .emptyadd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1.5px dashed var(--line2);border-radius:14px;background:var(--soft2)}
 .emptyadd>div{flex:1 1 200px;min-width:0}.emptyadd b{display:block;font-size:13.5px}.emptyadd small{color:var(--ink3);font-size:12px}
 .ea-i{width:36px;height:36px;border-radius:10px;background:var(--accent-bg);color:var(--accent);display:grid;place-items:center;flex:none}.ea-i .ico{width:18px;height:18px}
+.docsince{display:block;font-size:12px;font-weight:500;color:var(--ink3);margin-top:2px}
+.dochist{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:-4px 0 14px;font-size:12.5px}
+.dochist>small{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);margin-right:4px}
+.dh-s{display:inline-flex;gap:6px;align-items:baseline;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink3)}
+.dh-s b{color:var(--ink2);font-weight:600}.dh-s.last{background:var(--accent-bg);border-color:var(--accent)}.dh-s.last b{color:var(--accent)}
+.dochist>i{font-style:normal;color:var(--ink3)}
 .dlg .sec2{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);margin:4px 0 -4px;padding-top:10px;border-top:1px solid var(--line)}.dlg .db>.sec2:first-child{border-top:none;padding-top:0;margin-top:0}
 .dlg .g2{align-items:start}
 /* forms on a page (Settings): the same soft filled boxes as the pop-up forms */
@@ -638,7 +644,7 @@ function applyFlow(f) {
     Object.assign(b, {outcome: 'Booked', finalAmount: f.final, bookingAmount: f.amount || null, bookingDate: f.date, bookingMode: f.mode, payName: (f.det || {}).payName || null, payRef: (f.det || {}).payRef || null, payBank: (f.det || {}).payBank || null, loan: f.loan, loanBank: f.loanBank || null, loanAmount: f.loanAmount || null, emi: f.emi || null});
     if (P[b.plot]) P[b.plot].status = 'SOLD OUT';
     D.plotOwners[b.plot] = f.cid;
-    const c = D.clients.find(x => x.id === f.cid); if (c && !c.docStatus) c.docStatus = 'MOU not done';
+    const c = D.clients.find(x => x.id === f.cid); if (c && !c.docStatus) { c.docStatus = 'MOU not done'; c.docDates = {...(c.docDates || {}), 'MOU not done': today()}; }
     const v = D.visits.find(x => x.id === f.vid); if (v) v.status = 'Booked';
     if (f.amount) D.payments.push(newPay(f, 'Booking amount · plot ' + b.plot, f.amount, f.mode, [b.plot], f.cid));
     if (f.dp && f.dp.amount) { const dp = newPay({...f.dp, note: null}, 'Down payment (DP) · plot ' + b.plot, f.dp.amount, f.dp.mode, [b.plot], f.cid); dp.dpOf = b.id; D.payments.push(dp);
@@ -665,13 +671,24 @@ function applyFlow(f) {
 reindex();
 
 function getF(coll, o, f) { return o[f]; }
+// Document status stages keep the date each one was set (owner, Dec 2026: "the dastavej was delivered on 12th Dec, then
+// that date should be saved"): clients.docDates = {stage: yyyy-mm-dd}, written with the status change (no extra Edit
+// history row). Returns a function that applies the dates on the screen after saving.
+function docStamps(list, ops) {
+  const done = list.map(([c, st]) => { const v = {...(c.docDates || {}), [st]: today()}; ops.push({op: 'patch', coll: 'clients', id: c.id, field: 'docDates', value: v, silent: true}); return [c, v]; });
+  return () => done.forEach(([c, v]) => { c.docDates = v; });
+}
+const docSince = c => c && c.docStatus && c.docDates && c.docDates[c.docStatus] ? c.docDates[c.docStatus] : null;
+const docHistory = c => Object.entries((c && c.docDates) || {}).filter(([, d]) => d).sort((a, b) => a[1].localeCompare(b[1]) || DOC_ORDER.indexOf(a[0]) - DOC_ORDER.indexOf(b[0]));
 function setF(coll, o, f, v) {
   o[f] = v;
   if (coll === 'visits' && f === 'status' && o.client) o.reopened = /follow/i.test(v || '');
   if (coll === 'visits' && /^fu\d(Date|Note)$/.test(f)) { const i = +f[2] - 1; o.followups = o.followups || [1, 2, 3, 4].map(s => ({step: s, who: s <= 2 ? 'Agent' : s === 3 ? 'Sahil Bhai' : 'Pratik Sir', date: null, note: null})); o.followups[i][f.endsWith('Date') ? 'date' : 'note'] = v; }
   if (coll === 'expenses') { D.contractors.forEach(c => c.expenses.forEach((x, k) => { if (x.row === o.row && !o.added) c.expenses[k] = o; })); }
 }
-const DOC_OPTS = ['MOU not done', 'MOU done', 'Dastavej pending at office', 'Dastavej done', 'Dastavej done & sent', 'Without dastavej'];
+// Document status choices (owner, Dec 2026: the five dastavej stages). Older values stay readable and sorted after them.
+const DOC_OPTS = ['MOU not done', 'MOU done', 'Dastavej Draft', 'Dastavej Draft at Naroda Office', 'Dastavej Ready at Office', 'Dastavej Ready at Office (Loan Case)', 'Dastavej Delivered', 'Without dastavej'];
+const DOC_ORDER = [...DOC_OPTS, 'Dastavej pending at office', 'Dastavej done', 'Dastavej done & sent'];
 const editedSet = new Set();
 store.edits.forEach(e => { if (!e.undone && !e.undoOf) editedSet.add(e.coll + '|' + e.id + '|' + e.field); });
 
@@ -846,7 +863,7 @@ const mouDone = b => !!b && b.mouOpted === 'Opted' && !!(b.mouDate || b.mouNo);
 function docLock(c, b) {
   if (!b) return null; const ds = (c && c.docStatus) || '';
   const dv = b.plot && D.dastavej[b.plot]; // a dastavej record added in the CRM only counts once its date is filled in
-  if ((dv && (!dv.added || dv.date)) || /dastavej done/i.test(ds) || /done & sent/i.test(b.dastavejStatus || '')) return 'the dastavej is done';
+  if ((dv && (!dv.added || dv.date || dv.actualDate)) || /dastavej (done|delivered)/i.test(ds) || /done & sent/i.test(b.dastavejStatus || '')) return 'the dastavej is done';
   if (/^(mou done|dastavej)/i.test(ds) || /mou done/i.test(b.mou || '') || mouDone(b) || /done|office/i.test(b.dastavejStatus || '')) return 'the MOU is done';
   return null;
 }
@@ -966,7 +983,7 @@ function ed(coll, o, f, kind = 'text', opt = '', shown) {
   return `<span class="ed${lock ? ' locked' : ''}${edited ? ' edited' : ''}" data-e="${esc(coll)}|${esc(o.id)}|${esc(f)}|${kind}|${opt}"${lock ? ` data-lock="${esc(lock)}" title="${esc(lock)}"` : ''}>${disp}</span>`; // no "locked" / "from folder" tag (owner): the pencil form says why
 }
 const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-const FIELD_LABELS = {date: 'Date', name: 'Name', phone: 'Phone', by: 'Agent', status: 'Status', extra: 'Note', remark: 'Remark', docStatus: 'Document status',
+const FIELD_LABELS = {actualDate: 'Actual Dastavej Date', date: 'Date', name: 'Name', phone: 'Phone', by: 'Agent', status: 'Status', extra: 'Note', remark: 'Remark', docStatus: 'Document status',
   holdDate: 'Hold date', holdAmount: 'Hold amount', holdMode: 'Hold mode', bookingAmount: 'Booking amount', bookingMode: 'Booking mode', refundAmount: 'Refund amount', refundMode: 'Refund mode', dpMode: 'DP mode', refunded: 'Refund', finalAmount: 'Final amount', dpAmount: 'DP amount', dpDate: 'DP date',
   loan: 'Loan', loanBank: 'Bank', payName: 'Name', payRef: 'Reference no.', payBank: 'Bank name', loanAmount: 'Loan amount', emi: 'EMI', payment: 'Payment status', mou: 'MOU (old sheet)', mouOpted: 'MOU', mouPlan: 'Payment plan', mouNo: 'MOU number', mouDate: 'MOU date', mouReceived: 'MOU received till now', mouRemaining: 'MOU remaining amount', mouTenure: 'MOU tenure', mouEmi: 'MOU EMI', deliveryDate: 'Dastavej delivery date', dastavejStatus: 'Dastavej status', maintenanceCheque: 'Maintenance cheque', outcome: 'Booking status',
   client: 'Client name', onlineCheque: 'Online / cheque', cash: 'Cash', fy: 'Financial year', kind: 'Type', vakilAmount: 'Vakil fee', vakilDate: 'Vakil date', maintenanceAmount: 'Maintenance deposit', maintenanceDate: 'Deposit date',
@@ -1139,9 +1156,10 @@ document.addEventListener('click', e => {
     const ops = [], copies = {};
     changes.forEach(({x, nv}) => { ops.push({op: 'patch', coll: x.coll, id: x.id, field: x.f, value: nv, label: describe(x.coll, x.o)});
     });
+    const stamps = docStamps(changes.filter(({x, nv}) => x.coll === 'clients' && x.f === 'docStatus' && nv).map(({x, nv}) => [x.o, nv]), ops);
     const btn = $('[data-dlgok]'); btn.disabled = true; btn.textContent = 'Saving…';
     sendOps(ops).then(() => {
-      changes.forEach(({x, nv}) => { setF(x.coll, x.o, x.f, nv); editedSet.add(x.coll + '|' + x.id + '|' + x.f); });
+      changes.forEach(({x, nv}) => { setF(x.coll, x.o, x.f, nv); editedSet.add(x.coll + '|' + x.id + '|' + x.f); }); stamps();
       closeDlg(); render(); toast(changes.length === 1 ? 'Saved 1 change' : 'Saved ' + changes.length + ' changes'); if (thenHold) flowDlg({flow: 'hold', vid: thenHold});
     }).catch(e => { btn.disabled = false; btn.textContent = 'Save'; $('#dlg_err').textContent = e.message; });
   }, fields.length > 3);
@@ -1500,8 +1518,10 @@ function toggleMou(bid) {
   // keep the folder's Document status in step (QA BUG-004): switching a filled-in MOU off / on moves "MOU done" ↔ "MOU not done"
   const c = D.clients.find(x => x.bookings.includes(b.id)); const after = {...b, mouOpted: v};
   const ds = !c ? null : !mouDone(after) && mouDone(b) && /^mou done$/i.test(c.docStatus || '') ? 'MOU not done' : mouDone(after) && !mouDone(b) && (!c.docStatus || /^mou not done$/i.test(c.docStatus)) ? 'MOU done' : null;
-  sendOps([{op: 'patch', coll: 'bookings', id: b.id, field: 'mouOpted', value: v, label: describe('bookings', b)}].concat(ds ? [{op: 'patch', coll: 'clients', id: c.id, field: 'docStatus', value: ds, label: describe('clients', c)}] : []))
-    .then(() => { setF('bookings', b, 'mouOpted', v); if (ds) setF('clients', c, 'docStatus', ds); editedSet.add('bookings|' + b.id + '|mouOpted'); render(); toast(v === 'Opted' ? 'MOU turned on. Use the pencil to fill in the details.' : 'MOU turned off'); })
+  const mops = [{op: 'patch', coll: 'bookings', id: b.id, field: 'mouOpted', value: v, label: describe('bookings', b)}].concat(ds ? [{op: 'patch', coll: 'clients', id: c.id, field: 'docStatus', value: ds, label: describe('clients', c)}] : []);
+  const stamp1 = docStamps(ds ? [[c, ds]] : [], mops);
+  sendOps(mops)
+    .then(() => { setF('bookings', b, 'mouOpted', v); if (ds) { setF('clients', c, 'docStatus', ds); stamp1(); } editedSet.add('bookings|' + b.id + '|mouOpted'); render(); toast(v === 'Opted' ? 'MOU turned on. Use the pencil to fill in the details.' : 'MOU turned off'); })
     .catch(e => toast(e.message)).finally(() => { saving = false; });
 }
 function flowDlg(ds) {
@@ -1663,7 +1683,7 @@ V.clients = () => {
     {k: 'size', label: 'Plot size', type: 'num', get: clientSize},
     {k: 'agent', label: 'Agent', get: c => (bookingById[c.bookings[0]] || {}).by, multi: c => [...new Set(c.bookings.flatMap(id => agentsOf(bookingById[id].by)))], cell: c => { const a = [...new Set(c.bookings.flatMap(id => agentsOf((bookingById[id] || {}).by)))]; return a.length ? `<span class="one" title="${esc(a.join(', '))}">${esc(a.join(', '))}</span>` : '<span class="muted">—</span>'; }},
     {k: 'status', label: 'Status', order: ['Booked', 'On hold', 'Lapsed'], get: c => clientStatus(c)[0], cell: c => `<span class="badge ${clientStatus(c)[1]}">${clientStatus(c)[0]}</span>`},
-    {k: 'doc', label: 'Documents', order: DOC_OPTS, get: c => c.docStatus, cell: c => `<span class="one doc" title="${esc(c.docStatus || '')}">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</span>`},
+    {k: 'doc', label: 'Documents', order: DOC_ORDER, get: c => c.docStatus, cell: c => `<span class="one doc" title="${esc(c.docStatus || '')}">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</span>`},
     {k: 'final', label: 'Final amount', type: 'money', nofilter: true, totalIf: c => clientStatus(c)[0] === 'Booked', get: clientFinal},
     {k: 'paid', label: 'Paid till now', type: 'money', nofilter: true, get: c => clientPaid(c) || null},
     {k: 'remark', label: 'Remark', nofilter: true, get: c => (clientRemark(c) || {}).text || null, cell: c => { const r = clientRemark(c);
@@ -1758,7 +1778,7 @@ V.client = id => {
           `<div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px">${mk.next ? `<span>Next due <b>${inr(mk.next.amount)}</b> on <b>${fd(mk.next.due)}</b></span>` : '<span class="badge b-sold">MOU fully paid</span>'}${mk.overdue.n ? `<span style="color:var(--lapsed)"><b>Overdue ${inr(mk.overdue.amount)}</b> · ${mk.overdue.n} month${mk.overdue.n > 1 ? 's' : ''}</span>` : ''}${mk.incTotal ? `<span class="muted">Includes increments ${inr(mk.incTotal)}</span>` : ''}<button class="btn small" type="button" data-go="#/mou/${esc(ms.id)}" style="margin-left:auto">Open MOU sheet</button></div>`]
         : [cell('MOU received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn), cell('MOU remaining amount', ed('bookings', b, 'mouRemaining', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn), cell('MOU EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn),
           ...(mOn && isConvertedBooking(b) ? [`<div style="grid-column:1/-1"><button class="btn small primary" type="button" data-moucreate="${esc(b.id)}">+ Create MOU sheet</button> <span class="muted" style="font-size:12px">month-by-month instalments, like the MOU Excel</span></div>`] : [])])].join('') : ''}
-      ${sep}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
+      ${sep}${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Actual Dastavej Date', d ? ed('dastavej', d, 'actualDate', 'date') : '—')}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
     return `<div class="card"><h2>Plot ${esc(p)} ${b ? ed('bookings', b, 'outcome', 'select', 'outcome', `<span class="badge ${isConvertedBooking(b) ? 'b-sold' : hold ? 'b-hold' : 'b-lapsed'}">${val(outcomeLabel(b))}</span>`) : ''}<span class="src">${pl && pl.area ? pl.area + ' sq yd' : ''}${b ? ' · booking Sr. ' + b.sr : ''}</span></h2>
     ${hold ? `<div class="acts"><span>This plot is on hold since ${fd(b.holdDate)}.${dpEntries(b).length ? ' DP paid: ' + inr(dpTotal(b)) + '.' : ''}</span><button class="btn primary small" data-flow="book" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Booked</button>${canLapse(c, b) ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapsed</button>` : ''}</div>` : ''}
     ${b && isConvertedBooking(b) ? (canLapse(c, b) ? `<div class="acts acts-n"><span>Booked. The client can still back out until the MOU is done.</span>${ROLE() !== 'Agent' ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapsed</button>` : '<span class="muted" style="flex:none">Only Admin or Super admin can lapse a booked plot.</span>'}</div>`
@@ -1794,7 +1814,8 @@ V.client = id => {
     return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.final)) : inr(H.final); })()}</div></div>
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
   <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
-  <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</div></div></div>
+  <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}${docSince(c) ? `<span class="docsince">since ${fd(docSince(c))}</span>` : ''}</div></div></div>
+  ${docHistory(c).length ? `<div class="dochist"><small>Document status history</small>${docHistory(c).map(([st, d], i, a) => `<span class="dh-s${i === a.length - 1 ? ' last' : ''}"><b>${esc(st)}</b>${fd(d)}</span>`).join('<i>›</i>')}</div>` : ''}
   ${sel !== 'all' && pays.some(p => (p.plots || []).filter(x => mine.has(x)).length > 1 && p.plots.includes(sel)) ? `<div class="note">A payment written for more than one plot is split equally between those plots here.</div>` : ''}
   ${ret.length ? `<div class="note">${ret.length} returned cheque${ret.length > 1 ? 's' : ''} (${inr(ret.reduce((a, p) => a + (p.amount || 0), 0))}) not counted in Paid till now.</div>` : ''}
   ${(() => { // "How this folder was put together" is background info: a closed line at the bottom, opened with a click
@@ -2088,7 +2109,7 @@ V.plot = no => {
   ${D.plots[no] ? `<div class="card"><h2>Plot <span class="src">Plot List sheet</span></h2>${kv([['Status', ed('plots', p, 'status', 'select', 'plotStatus', `<span class="badge ${pc[2]}">${pc[1]}</span>`)], ['Area (sq yd)', ed('plots', p, 'area', 'number')], ['Note', ed('plots', p, 'note')]])}</div>` : ''}
   ${owner ? `<div class="card"><h2>Client</h2><a class="folder" data-go="#/client/${owner.id}">${ico('users')}<div><b>${esc(owner.name)}</b><span>${esc(owner.phone || '')} · open client folder</span></div></a></div>` : ''}
   <div class="card" style="padding:12px 6px 4px"><h2 style="padding:0 10px">Holds and bookings <span class="src">Booking list</span></h2>${bks.length ? `<table><thead><tr><th class="sr">Sr.</th><th>Client</th><th>Hold date</th><th>Outcome</th><th class="num">Finalised</th><th class="num">Down payment</th></tr></thead><tbody>${bks.map(b => `<tr class="click" data-go="#/client/${D.clients.find(c => c.bookings.includes(b.id)).id}"><td class="sr">${b.sr}</td><td>${val(b.client)}</td><td>${ed('bookings', b, 'holdDate', 'date')}</td><td>${ed('bookings', b, 'outcome', 'select', 'outcome', val(outcomeLabel(b)))}</td><td class="num">${ed('bookings', b, 'finalAmount', 'money')}</td><td class="num">${ed('bookings', b, 'dpAmount', 'money')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="padding:0 10px">None.</p>'}</div>
-  ${d ? `<div class="card"><h2>Dastavej <span class="src">Dastavej sheet</span></h2>${kv([['Name on dastavej', ed('dastavej', d, 'client')], ['Date of dastavej', ed('dastavej', d, 'date', 'date')], ['Dastavej delivery date', ed('dastavej', d, 'deliveryDate', 'date')], ['Financial year', ed('dastavej', d, 'fy')], ['Finalised amount', ed('dastavej', d, 'finalAmount', 'money')], ['Status', ed('dastavej', d, 'status')], ['Type', ed('dastavej', d, 'kind')]])}</div>` : pc[1] === 'Sold' && owner ? `<div class="card"><h2>Dastavej</h2><button class="btn small" data-mkrec="dastavej|${esc(no)}|${esc(owner.id)}">+ Add dastavej details</button></div>` : ''}
+  ${d ? `<div class="card"><h2>Dastavej <span class="src">Dastavej sheet</span></h2>${kv([['Name on dastavej', ed('dastavej', d, 'client')], ['Date of dastavej', ed('dastavej', d, 'date', 'date')], ['Actual Dastavej Date', ed('dastavej', d, 'actualDate', 'date')], ['Dastavej delivery date', ed('dastavej', d, 'deliveryDate', 'date')], ['Financial year', ed('dastavej', d, 'fy')], ['Finalised amount', ed('dastavej', d, 'finalAmount', 'money')], ['Status', ed('dastavej', d, 'status')], ['Type', ed('dastavej', d, 'kind')]])}</div>` : pc[1] === 'Sold' && owner ? `<div class="card"><h2>Dastavej</h2><button class="btn small" data-mkrec="dastavej|${esc(no)}|${esc(owner.id)}">+ Add dastavej details</button></div>` : ''}
   ${r ? `<div class="card"><h2>Registry & maintenance <span class="src">Registry sheet</span></h2>${kv([['Vakil fee', ed('registry', r, 'vakilAmount', 'money')], ['Vakil date', ed('registry', r, 'vakilDate', 'date')], ['Maintenance', ed('registry', r, 'maintenanceAmount', 'money')], ['Deposit date', ed('registry', r, 'maintenanceDate', 'date')]])}</div>` : pc[1] === 'Sold' && owner ? `<div class="card"><h2>Registry & maintenance</h2><button class="btn small" data-mkrec="registry|${esc(no)}|${esc(owner.id)}">+ Add registry &amp; maintenance</button></div>` : ''}
   ${l ? `<div class="card"><h2>Sold plot register <span class="src">Sr. ${l.sr}</span></h2>${kv([['Owner', ed('landowners', l, 'owner')], ['Sq yard', ed('landowners', l, 'sqYard', 'number')], ['Total sale value', ed('landowners', l, 'saleValue', 'money')], ['Paid to Anjanee', ed('landowners', l, 'anjaneePaid', 'money')], ['Remaining to Anjanee', anjRemaining(l) == null ? '—' : inr(anjRemaining(l))]])}</div>` : pc[1] === 'Sold' ? `<div class="card"><h2>Sold plot register</h2><button class="btn small" data-reg="${esc(no)}">+ Add to register</button></div>` : ''}
   ${pays.length ? `<div class="card" style="padding:12px 6px 4px"><h2 style="padding:0 10px">Payments mentioning this plot</h2><table><tbody>${pays.map(x => `<tr><td class="sr">${x.sr}</td><td>${ed('payments', x, 'date', 'date')}</td><td>${ed('payments', x, 'text')}</td><td>${ed('payments', x, 'status', 'select', 'payStatus', payBadge(x))}</td><td class="num">${amtCell(x, ed('payments', x, 'amount', 'money'))}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -2353,12 +2374,12 @@ function mkDocRec(kind, no, cid) {
   if (D[kind][no]) return openPenFor(kind, no);
   const c = clientById[cid] || (plotOwner[no] && clientById[plotOwner[no]]), b = (plotBk[no] || {}).conv;
   const o = kind === 'dastavej'
-    ? {id: String(no), plot: String(no), client: c ? c.name : null, deliveryDate: null, date: null, fy: null, finalAmount: b ? (c ? plotFinal(c, String(no)) : b.finalAmount || null) : null, onlineCheque: null, cash: null, status: null, kind: 'SALE', trpl: D.plots[no] && D.plots[no].trpl || null, added: true}
+    ? {id: String(no), plot: String(no), client: c ? c.name : null, deliveryDate: null, date: null, actualDate: null, fy: null, finalAmount: b ? (c ? plotFinal(c, String(no)) : b.finalAmount || null) : null, onlineCheque: null, cash: null, status: null, kind: 'SALE', trpl: D.plots[no] && D.plots[no].trpl || null, added: true}
     : {id: String(no), plot: String(no), client: c ? c.name : null, vakilAmount: null, vakilDate: null, vakilMode: null, maintenanceAmount: null, maintenanceDate: null, maintenanceMode: null, added: true};
   // QA (registry): the form comes first — Cancel creates nothing; Save creates the record with what was typed, once at
   // least one box is filled in. The creation and its values are in Edit history ("… added", with the details).
   const F = kind === 'dastavej'
-    ? [['client', 'Name on dastavej', 'text'], ['date', 'Date of dastavej', 'date'], ['deliveryDate', 'Dastavej delivery date', 'date'], ['finalAmount', 'Final amount (₹)', 'money']]
+    ? [['client', 'Name on dastavej', 'text'], ['date', 'Date of dastavej', 'date'], ['actualDate', 'Actual Dastavej Date', 'date'], ['deliveryDate', 'Dastavej delivery date', 'date'], ['finalAmount', 'Final amount (₹)', 'money']]
     : [['vakilAmount', 'Vakil fee (₹)', 'money'], ['vakilDate', 'Vakil date', 'date'], ['maintenanceAmount', 'Maintenance deposit (₹)', 'money'], ['maintenanceDate', 'Deposit date', 'date']];
   const box = ([f, l, k]) => `<label>${esc(l)}<input id="mk_${f}" ${k === 'money' ? AMT_ATTR : k === 'date' ? 'type="date"' : 'autocomplete="off"'} value="${esc(o[f] ?? '')}"></label>`;
   openDlg(kind === 'dastavej' ? 'Add dastavej details' : 'Add registry & maintenance', 'Plot ' + esc(no) + (c ? ' · ' + esc(c.name) : ''), `<div class="g2">${F.map(box).join('')}</div>`, 'Save', () => {

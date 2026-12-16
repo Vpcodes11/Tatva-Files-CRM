@@ -281,7 +281,7 @@ async function lapseRefusal(env, cur, next, getRec) {
   if (!client) { const r = await env.DB.prepare("SELECT data FROM records WHERE coll = 'clients' AND data LIKE ?").bind('%"' + cur.id + '"%').first(); client = r ? JSON.parse(r.data) : null; }
   const ds = String((client && client.docStatus) || ''), dv = cur.plot ? await getRec('dastavej', String(cur.plot)) : null;
   // a dastavej record added in the CRM only counts once its date is filled in
-  if ((dv && (!dv.added || dv.date)) || /dastavej done/i.test(ds) || /done & sent/i.test(cur.dastavejStatus || '')) return 'This plot cannot be lapsed: the dastavej is done.';
+  if ((dv && (!dv.added || dv.date || dv.actualDate)) || /dastavej (done|delivered)/i.test(ds) || /done & sent/i.test(cur.dastavejStatus || '')) return 'This plot cannot be lapsed: the dastavej is done.';
   if (/^(mou done|dastavej)/i.test(ds) || /mou done/i.test(cur.mou || '') || (cur.mouOpted === 'Opted' && (cur.mouDate || cur.mouNo)) || /done|office/i.test(cur.dastavejStatus || '')) return 'This plot cannot be lapsed: the MOU is done.';
   return null;
 }

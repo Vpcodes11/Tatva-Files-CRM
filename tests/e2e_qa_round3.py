@@ -47,7 +47,7 @@ with sync_playwright() as p:
     a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200)
     a.click('.moub >> xpath=preceding-sibling::div[contains(@class,"psub")][1] >> .pen'); a.wait_for_timeout(300)
     q(f"(i => {{ i.value = '2026-12-04'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})({lab('MOU date')}.querySelector('input'))"); a.click('[data-dlgok]'); a.wait_for_timeout(1200); reload(h)
-    ok(q(f"clientById['{cid}'].docStatus") == 'MOU done' and stat('Document status').strip() == 'MOU done', 'filling in the MOU date sets Document status to MOU done')
+    ok(q(f"clientById['{cid}'].docStatus") == 'MOU done' and stat('Document status').strip().split('\n')[0] == 'MOU done', 'filling in the MOU date sets Document status to MOU done')
     q(f"clientSel['{cid}'] = '{A}'; render()"); a.wait_for_timeout(300)
     ok("can no longer be lapsed: the mou is done" in a.inner_text('#view').lower(), 'and the folder says the plot can no longer be lapsed — the two agree')
     go('#/history'); ok('MOU done' in a.inner_text('#view'), 'the Document status change is in Edit history')

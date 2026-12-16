@@ -12,7 +12,7 @@ with sync_playwright() as p:
     def go(h): q(f"location.hash='{h}'"); a.wait_for_timeout(400)
     shown = lambda: q("[...document.querySelectorAll('.moub > .kv')].filter(k => k.offsetParent).map(k => k.querySelector('small').textContent)")
     off = lambda: q("[...document.querySelectorAll('.moub > .kv.off')].map(k => k.querySelector('small').textContent)")
-    ALL = ['MOU', 'Payment plan', 'MOU number', 'MOU date', 'MOU received till now', 'MOU remaining amount', 'MOU tenure', 'MOU EMI', 'Dastavej delivery date', 'Date of dastavej', 'Name on dastavej']
+    ALL = ['MOU', 'Payment plan', 'MOU number', 'MOU date', 'MOU received till now', 'MOU remaining amount', 'MOU tenure', 'MOU EMI', 'Date of dastavej', 'Actual Dastavej Date', 'Dastavej delivery date', 'Name on dastavej']
     DET = ALL[1:8]
 
     # old sheet bookings that mention the MOU were marked Opted once
