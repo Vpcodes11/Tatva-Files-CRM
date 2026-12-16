@@ -10,8 +10,8 @@ with sync_playwright() as p:
     a.goto(U); a.wait_for_selector('#loginForm'); a.fill('[name=username]', 'pratik'); a.fill('[name=password]', 'secret123'); a.click('#loginForm button'); a.wait_for_selector('#nav a', timeout=20000)
     q = lambda js: a.evaluate(E, js)
     def go(h): q(f"location.hash='{h}'"); a.wait_for_timeout(400)
-    shown = lambda: q("[...document.querySelectorAll('.moub > .kv')].filter(k => k.offsetParent).map(k => k.querySelector('small').textContent)")
-    off = lambda: q("[...document.querySelectorAll('.moub > .kv.off')].map(k => k.querySelector('small').textContent)")
+    shown = lambda: q("[...document.querySelectorAll('.moub > .kv, .moub > .dvrow > .kv')].filter(k => k.offsetParent).map(k => k.querySelector('small').textContent)")
+    off = lambda: q("[...document.querySelectorAll('.moub > .kv.off, .moub > .dvrow > .kv.off')].map(k => k.querySelector('small').textContent)")
     ALL = ['MOU', 'Payment plan', 'MOU number', 'MOU date', 'MOU received till now', 'MOU remaining amount', 'MOU tenure', 'MOU EMI', 'Date of dastavej', 'Actual Dastavej Date', 'Dastavej delivery date', 'Name on dastavej']
     DET = ALL[1:8]
 
