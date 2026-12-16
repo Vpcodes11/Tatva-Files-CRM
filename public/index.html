@@ -104,7 +104,14 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .chip{transition:background var(--ease),border-color var(--ease)}.chip:not(.on):hover{border-color:var(--ink3)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.small{padding:4px 10px;font-size:12.5px}
-.anjbox{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft)}.anjbox .g2{margin-top:6px}.anjrow{grid-column:1/-1;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}.anjrow small{display:block;color:var(--ink3);font-size:12px}.anjrow>div{font-size:13.5px;margin-top:2px}
+.anjbox{margin-top:14px;padding:14px;border-radius:16px;background:var(--soft);border:1px solid var(--line)}.anjbox-h b{display:block;font-size:14.5px;color:var(--ink)}.anjbox-h small{display:block;color:var(--ink3);font-size:12px;font-weight:500;margin-top:2px}
+.ajl{margin-top:10px;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:11px 13px;transition:border-color .15s,box-shadow .15s}.ajl.on{border-color:var(--accent);box-shadow:0 1px 0 rgba(138,90,43,.06)}
+.dlg label.ajl-h{display:flex;flex-direction:row;align-items:flex-start;gap:10px;cursor:pointer;margin:0;color:var(--ink)}.dlg .ajl-h input{width:18px;height:18px;min-height:0;padding:0;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+.ajl-h b{display:block;font-size:13.5px}.ajl-h small{display:block;color:var(--ink3);font-size:12px;font-weight:500;margin-top:1px}
+.ajg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:10px}.ajg>label:first-child{grid-column:1/-1}.dlg label.ajfull{margin-top:10px}
+.ajtot{margin-top:12px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--ink2)}.ajtot .bad{color:var(--lapsed);font-weight:600}
+.ajchq{padding:12px;border-radius:14px;background:var(--soft);border:1px solid var(--line)}.ajchq-h{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);margin-bottom:8px}
+.anjrow{grid-column:1/-1;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}.anjrow small{display:block;color:var(--ink3);font-size:12px}.anjrow>div{font-size:13.5px;margin-top:2px}
 .dlg label.ck{display:flex;align-items:center;gap:8px;font-weight:500;font-size:13.5px}.dlg label.ck input{width:auto;min-height:0}
 /* client folder header: labelled facts in one row, and the plot switcher as one tab bar (owner, Dec 2026) */
 .cmeta{display:flex;flex-wrap:wrap;gap:10px 0;margin:6px 0 16px!important;color:var(--ink)}
@@ -363,8 +370,8 @@ th,th.num{white-space:normal;vertical-align:bottom;min-width:40px}th.pcell{min-w
 .dlg textarea{min-height:80px}
 .dlg input[type=checkbox],.dlg input[type=radio]{min-height:0;width:auto}
 .dlg input::placeholder,.dlg textarea::placeholder{color:var(--ph)}
-.dlg input:hover,.dlg select:hover,.dlg textarea:hover{background:var(--field-h)}
-.dlg input:focus,.dlg select:focus,.dlg textarea:focus{outline:none;background:#fff;border-color:var(--accent);box-shadow:0 0 0 4px rgba(138,90,43,.12)}
+.dlg input:hover,.dlg select:hover,.dlg textarea:hover{background-color:var(--field-h)}
+.dlg input:focus,.dlg select:focus,.dlg textarea:focus{outline:none;background-color:#fff;border-color:var(--accent);box-shadow:0 0 0 4px rgba(138,90,43,.12)}
 .dlg input:disabled,.dlg select:disabled{opacity:.55}
 .dlg select{appearance:none;-webkit-appearance:none;padding-right:38px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238d8a82' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
 .dlg .money{position:relative;display:block}
@@ -653,11 +660,11 @@ function applyFlow(f) {
     const v = D.visits.find(x => x.id === f.vid); if (v) v.status = 'Booked';
     if (f.amount) D.payments.push(newPay(f, 'Booking amount · plot ' + b.plot, f.amount, f.mode, [b.plot], f.cid));
     if (f.dp && f.dp.amount) { const dp = newPay({...f.dp, note: null}, 'Down payment (DP) · plot ' + b.plot, f.dp.amount, f.dp.mode, [b.plot], f.cid); dp.dpOf = b.id; D.payments.push(dp);
-      if (f.dp.anj) addAnjPay(b.plot, anjEntry(f.dp.anj, f.dp.date, dp.id, f.cid), f.dp.anj.rid, f.dp.anj.rsr, c ? c.name : null); } // part of the DP paid to the land owner
+      if (f.dp.anj) anjEntries(f.dp.anj, b.plot, f.dp.date, dp.id, f.cid, c ? c.name : null); } // part of the DP paid to the land owner
   } else if (f.type === 'pay') {
     const np = newPay(f, f.text || 'Payment' + (f.plot ? ' · plot ' + f.plot : ''), f.amount, f.mode, f.plot ? [f.plot] : [], f.cid);
     if (f.dpOf) np.dpOf = f.dpOf; // a down payment (DP) instalment of this booking
-    if (f.anj && f.plot) { const c = D.clients.find(x => x.id === f.cid); addAnjPay(f.plot, anjEntry(f.anj, f.date, np.id, f.cid), f.anj.rid, f.anj.rsr, c ? c.name : null); } // part of the DP paid to the land owner
+    if (f.anj && f.plot) { const c = D.clients.find(x => x.id === f.cid); anjEntries(f.anj, f.plot, f.date, np.id, f.cid, c ? c.name : null); } // part of the DP paid to the land owner
     if (f.refundOf) { np.kind = 'refund'; np.refundOf = f.refundOf; const b = D.bookings.find(x => x.id === f.refundOf); // money given back for a lapsed plot
       if (b) Object.assign(b, {refunded: 'Refunded', refundAmount: refundPays(b).reduce((a, p) => a + (p.amount || 0), 0) + f.amount, refundMode: f.mode, refundDate: f.date}); }
     D.payments.push(np);
@@ -1606,7 +1613,7 @@ function flowDlg(ds) {
       const anj = anjDpRead('fd_anj', amount); if (anj && anj.error) return err(anj.error);
       const f = {type: 'pay', at: new Date().toISOString(), role: ROLE(), cid: c.id, pid: 'PD' + stamp(), psr: maxSr(D.payments) + 1, amount, date: $('#fd_date').value, mode: $('#fd_mode').value, det: modeVals('fd_mode'),
         plot: b.plot || null, note: $('#fd_note').value.trim() || null, text: 'Down payment (DP)' + (b.plot ? ' · plot ' + b.plot : ''), dpOf: b.id, anj};
-      runFlow(f, inr(amount) + ' DP added for ' + c.name + (anj ? ' · ' + inr(anj.amount) + ' to Anjanee' : ''));
+      runFlow(f, inr(amount) + ' DP added for ' + c.name + (anj ? ' · ' + inr(anj.amount) + ' paid out of it' : ''));
     }); anjDpWire('fd_anj', '#fd_amt');
   } else if (ds.flow === 'pay') {
     const c = clientById[ds.cid]; const plots = clientPlots(c);
@@ -2228,7 +2235,7 @@ const anjMaintDefault = () => Number(SET().anjMaint) || SETTINGS_DEFAULT.anjMain
 const anjMaintPays = l => anjPays(l).filter(p => p.kind === 'maint');
 const anjTotalDue = l => l && l.anjaneeTotal != null ? l.anjaneeTotal : anjDpDefault();
 const anjRemaining = l => anjTotalDue(l) - ((l && l.anjaneePaid) || 0);
-const KIND_LABEL = {land: 'Land share', maint: 'Maintenance', legal: 'Legal'};
+const KIND_LABEL = {land: 'Land share', maint: 'Maintenance', legal: 'Vakil / legal'};
 const anjAll = () => D.landowners.flatMap(l => anjPays(l).map(p => ({...p, plot: l.plot, owner: l.owner, rid: l.id})));
 const anjOfPay = pid => anjAll().filter(p => p.fromPay === pid);
 const anjDpPays = no => anjLandPays(landReg(no)).filter(p => p.fromPay);
@@ -2241,31 +2248,63 @@ function addAnjPay(no, e, rid, rsr, owner) {
   x.anjaneePays = [...(x.anjaneePays || []), e];
   return x;
 }
-// "Pay Anjanee from this DP" part of the DP forms (Add DP, Book plot). Ticked when nothing was paid to Anjanee for the plot yet.
+// "Paid out of this DP" panel of the DP forms (Add DP, Book plot) — owner, Dec 2026: Anjanee is always paid by cheque;
+// three lines in one place: Land share (cheque to Anjanee, ₹2,40,000), Maintenance (cheque to Anjanee, ₹8,000) and
+// Vakil fees (amount, vakil, details). Land share / maintenance are ticked when nothing was paid for them on the plot yet.
+// Ids: land = <idp>_on / _f / _amt / _chq / _bank, maintenance = <idp>_m…, vakil = <idp>_v… (+ _vname, _vdet, _vmode).
+const AJ_MODES = ['Cheque', 'Cash', 'UPI / Online', 'NEFT', 'RTGS', 'Other'];
+const ajLine = (idp, k, on, title, sub, body) => `<div class="ajl${on ? ' on' : ''}" data-ajl="${k || 'land'}"><label class="ajl-h"><input type="checkbox" id="${idp}_${k}on"${on ? ' checked' : ''}><span><b>${title}</b><small>${sub}</small></span></label>
+  <div class="ajl-b" id="${idp}_${k}f"${on ? '' : ' style="display:none"'}>${body}</div></div>`;
+const ajCheque = (idp, k, amt, no) => `<div class="ajg"><label>Amount (₹)<input id="${idp}_${k}amt" data-plot="${esc(no)}" ${AMT_ATTR} value="${amt || ''}"></label>
+  <label>Cheque no.<input id="${idp}_${k}chq" inputmode="numeric" maxlength="12" placeholder="e.g. 004512"></label><label>Bank<input id="${idp}_${k}bank" placeholder="Drawn on which bank"></label></div>`;
 const anjDpBox = (idp, no) => {
-  const l = landReg(no), on = !(l && (l.anjaneePaid || 0) > 0);
-  return `<div class="anjbox"><label class="ck"><input type="checkbox" id="${idp}_on"${on ? ' checked' : ''}> Pay ${esc(ANJ_NAME)} from this DP</label>
-  <div id="${idp}_f" class="g2"${on ? '' : ' style="display:none"'}><label>Amount to Anjanee<input id="${idp}_amt" data-plot="${esc(no)}" ${AMT_ATTR} value="${Math.max(0, anjRemaining(l)) || anjDpDefault()}"></label><label>Paid to Anjanee by${modeSel(idp + '_mode', 'NEFT')}</label></div>
-  <small class="muted">${l && l.anjaneePaid ? `Already paid to Anjanee for plot ${esc(no)}: ${inr(l.anjaneePaid)}. ` : ''}Saved in Land &amp; legal payments for plot ${esc(no)}, linked to this DP.</small></div>`;
+  const l = landReg(no), landOn = !(l && (l.anjaneePaid || 0) > 0), maintOn = !anjSum(anjMaintPays(l));
+  const left = Math.max(0, anjRemaining(l));
+  return `<div class="anjbox" id="${idp}_box"><div class="anjbox-h"><b>Paid out of this DP</b><small>Saved in Land &amp; legal payments for plot ${esc(no)}, linked to this DP.${l && l.anjaneePaid ? ` Already paid to Anjanee for this plot: ${inr(l.anjaneePaid)}.` : ''}</small></div>
+  ${ajLine(idp, '', landOn, 'Land share', `Cheque to ${esc(ANJ_NAME)} · share ${inr(anjTotalDue(l))}${l && l.anjaneePaid ? ' · left ' + inr(left) : ''}`, ajCheque(idp, '', left || anjDpDefault(), no))}
+  ${ajLine(idp, 'm', maintOn, 'Maintenance', `Cheque to ${esc(ANJ_NAME)} · ${inr(anjMaintDefault())} per plot${maintOn ? '' : ' · already paid for this plot'}`, ajCheque(idp, 'm', anjMaintDefault(), no))}
+  ${ajLine(idp, 'v', false, 'Vakil fees', 'Lawyer\'s fees for this plot\'s documents', `<div class="ajg"><label>Amount (₹)<input id="${idp}_vamt" ${AMT_ATTR}></label><label>Vakil<input id="${idp}_vname" placeholder="Vakil's name"></label>
+    <label>Paid by<select id="${idp}_vmode">${AJ_MODES.map(m => `<option>${m}</option>`).join('')}</select></label></div><label class="ajfull">Details<input id="${idp}_vdet" placeholder="e.g. Dastavej drafting, notary, stamp paper"></label>`)}
+  <div class="ajtot" id="${idp}_tot"></div></div>`;
 };
-// the amount follows the DP typed (never more than it) until someone types their own amount
-const anjDpWire = (idp, dpSel) => { const c = $('#' + idp + '_on'); if (!c) return; c.addEventListener('change', () => { $('#' + idp + '_f').style.display = c.checked ? '' : 'none'; });
+// toggles the lines; the land share amount follows the DP (what's left of the DP after maintenance / vakil, never more
+// than the share) until someone types their own amount; the total line under the panel
+const anjDpWire = (idp, dpSel) => {
+  const box = $('#' + idp + '_box'); if (!box) return;
   const a = $('#' + idp + '_amt'), d = dpSel && $(dpSel); let auto = false;
+  const on = k => $('#' + idp + '_' + k + 'on').checked, val = k => on(k) ? Number($('#' + idp + '_' + k + 'amt').value) || 0 : 0;
+  const tot = () => { const dp = d ? Number(d.value) || 0 : 0, out = val('') + val('m') + val('v');
+    $('#' + idp + '_tot').innerHTML = out ? `<span>Out of this DP: <b>${inr(out)}</b></span>${dp ? `<span class="${out > dp ? 'bad' : 'muted'}">${out > dp ? 'More than the DP by ' + inr(out - dp) : 'Stays with the company: ' + inr(dp - out)}</span>` : ''}` : '<span class="muted">Nothing paid out of this DP.</span>'; };
+  const fill = () => { if (a.dataset.typed || !d) return; const v = Number(d.value), share = Math.max(0, anjRemaining(landReg(a.dataset.plot))) || anjDpDefault();
+    auto = true; a.value = v > 0 ? Math.max(0, Math.min(share, v - val('m') - val('v'))) : share; a.dispatchEvent(new Event('input', {bubbles: true})); auto = false; };
   a.addEventListener('input', () => { if (!auto) a.dataset.typed = '1'; });
-  if (d) d.addEventListener('input', () => { if (a.dataset.typed) return; const v = Number(d.value); auto = true; const left = Math.max(0, anjRemaining(landReg(a.dataset.plot))) || anjDpDefault(); a.value = v > 0 ? Math.min(left, v) : left; a.dispatchEvent(new Event('input', {bubbles: true})); auto = false; }); };
-// reads the box: null (not ticked), {error}, or the payment details
-const anjDpRead = (idp, dpAmount) => {
-  const c = $('#' + idp + '_on'); if (!c || !c.checked) return null;
-  const amt = Number($('#' + idp + '_amt').value);
-  if (!(amt > 0)) return {error: 'Enter the amount paid to Anjanee from this DP (or untick it).'};
-  if (dpAmount && amt > dpAmount) return {error: `The amount to Anjanee (${inr(amt)}) is more than the DP (${inr(dpAmount)}).`};
-  return {id: anjId(), rid: 'LR' + stamp() + Math.random().toString(36).slice(2, 4), rsr: maxSr(D.landowners) + 1, amount: amt, mode: $('#' + idp + '_mode').value, det: modeVals(idp + '_mode')};
+  box.addEventListener('change', e => { const c = e.target.closest('.ajl-h input'); if (c) { const k = c.id.slice(idp.length + 1, -2); $('#' + idp + '_' + k + 'f').style.display = c.checked ? '' : 'none'; c.closest('.ajl').classList.toggle('on', c.checked); if (k !== '') fill(); } tot(); });
+  box.addEventListener('input', e => { if (e.target.id === idp + '_mamt' || e.target.id === idp + '_vamt') fill(); tot(); });
+  if (d) d.addEventListener('input', () => { fill(); tot(); });
+  tot();
 };
-const anjEntry = (a, date, pid, cid) => ({id: a.id, kind: 'land', paidTo: ANJ_NAME, date, amount: a.amount, mode: a.mode, ...pickDet(a.det), note: 'From the DP', by: ME.name, at: new Date().toISOString(), fromPay: pid, cid});
+// reads the panel: null (nothing ticked), {error}, or {rid, rsr, lines: [...]} (one Land & legal payment per line)
+const anjDpRead = (idp, dpAmount) => {
+  if (!$('#' + idp + '_box')) return null;
+  const on = k => $('#' + idp + '_' + k + 'on').checked, amt = k => Number($('#' + idp + '_' + k + 'amt').value), txt = id => ($('#' + idp + '_' + id).value || '').trim();
+  const lines = [];
+  if (on('')) { const a = amt(''); if (!(a > 0)) return {error: 'Enter the land share paid to Anjanee from this DP (or untick it).'};
+    if (dpAmount && a > dpAmount) return {error: `The amount to Anjanee (${inr(a)}) is more than the DP (${inr(dpAmount)}).`};
+    lines.push({kind: 'land', amount: a, mode: 'Cheque', det: {payName: ANJ_NAME, payRef: txt('chq'), payBank: txt('bank')}}); }
+  if (on('m')) { const a = amt('m'); if (!(a > 0)) return {error: 'Enter the maintenance paid to Anjanee (or untick it).'};
+    lines.push({kind: 'maint', amount: a, mode: 'Cheque', det: {payName: ANJ_NAME, payRef: txt('mchq'), payBank: txt('mbank')}}); }
+  if (on('v')) { const a = amt('v'); if (!(a > 0)) return {error: 'Enter the vakil fees (or untick it).'};
+    lines.push({kind: 'legal', vakil: true, amount: a, mode: $('#' + idp + '_vmode').value, paidTo: txt('vname') || 'Vakil', note: txt('vdet') || 'Vakil fees', det: {}}); }
+  if (!lines.length) return null;
+  const out = anjSum(lines); if (dpAmount && out > dpAmount) return {error: `Land share + maintenance + vakil fees (${inr(out)}) is more than the DP (${inr(dpAmount)}).`};
+  return {rid: 'LR' + stamp() + Math.random().toString(36).slice(2, 4), rsr: maxSr(D.landowners) + 1, amount: out, lines: lines.map(x => ({...x, id: anjId()}))};
+};
+const anjEntry = (a, date, pid, cid) => ({id: a.id, kind: a.kind || 'land', paidTo: a.paidTo || ANJ_NAME, date, amount: a.amount, mode: a.mode, ...pickDet(a.det), note: a.note || 'From the DP', ...(a.vakil ? {vakil: true} : {}), by: ME.name, at: new Date().toISOString(), fromPay: pid, cid});
+const anjEntries = (anj, no, date, pid, cid, owner) => (anj.lines || [anj]).forEach(a => addAnjPay(no, anjEntry(a, date, pid, cid), anj.rid, anj.rsr, owner));
 // client folder, under the DP row of a Booked plot: what was paid to Anjanee for this plot (from this client's DP and in all)
 const anjRow = b => {
   if (!b || !isConvertedBooking(b) || !b.plot || ME.role === 'Agent') return '';
-  const l = landReg(b.plot), mine = D.payments.filter(p => p.dpOf === b.id).flatMap(p => anjOfPay(p.id)), hasDp = D.payments.some(p => p.dpOf === b.id && received(p));
+  const l = landReg(b.plot), outs = D.payments.filter(p => p.dpOf === b.id).flatMap(p => anjOfPay(p.id)), mine = outs.filter(p => p.kind === 'land'), extra = outs.filter(p => p.kind !== 'land'), hasDp = D.payments.some(p => p.dpOf === b.id && received(p));
   if (!l && !hasDp) return '';
   // a card (owner, Dec 2026: "fix this into modern ui"): share · paid · remaining (+ maintenance), a progress bar, what
   // came from this DP, and the button / link
@@ -2275,8 +2314,8 @@ const anjRow = b => {
   return `<div class="anjcard"><div class="anj-h"><div><small>Land share</small><b>${esc(ANJ_NAME)}</b></div><span class="badge ${st[1]}">${st[0]}</span></div>
     <div class="anj-s"><div><small>Share</small><b>${inr(due)}</b></div><div><small>Paid</small><b>${inr(paid)}</b></div><div class="rem"><small>Remaining</small><b>${inr(rem)}</b></div>${maint ? `<div><small>Maintenance</small><b>${inr(maint)}</b></div>` : ''}</div>
     <div class="anj-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" title="${pct}% of the share paid"><i style="width:${pct}%"></i></div>
-    <div class="anj-f"><span class="muted">${mine.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid from this DP (${mine.map(p => fd(p.date)).join(', ')})` : hasDp ? 'Nothing paid to Anjanee from this DP yet' : 'No DP received yet'}</span>
-      ${hasDp && !mine.length ? `<button class="btn small" data-anjdp="${esc(b.id)}">+ Pay Anjanee from DP</button>` : ''}<a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
+    <div class="anj-f"><span class="muted">${mine.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid from this DP (${mine.map(p => fd(p.date)).join(', ')})${extra.length ? ` · also ${extra.map(p => (p.kind === 'maint' ? 'maintenance' : p.vakil ? 'vakil fees' : 'legal') + ' ' + inr(p.amount)).join(', ')}` : ''}` : hasDp ? 'Nothing paid to Anjanee from this DP yet' : 'No DP received yet'}</span>
+      ${hasDp && !outs.length ? `<button class="btn small" data-anjdp="${esc(b.id)}">+ Pay Anjanee from DP</button>` : ''}<a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
 };
 let landTab = 'plots';
 V.partner = () => {
@@ -2323,19 +2362,22 @@ function anjaneeDlg(opt = {}) {
   const reg = landByPlot();
   const nos = [...new Set([...Object.values(D.plots).filter(p => plotClass(p)[1] === 'Sold').map(p => p.no), ...Object.keys(reg)])].sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
   const dpsOf = no => D.bookings.filter(b => String(b.plot) === String(no) && isConvertedBooking(b)).flatMap(b => D.payments.filter(p => p.dpOf === b.id && received(p)).map(p => ({p, b})));
-  openDlg(opt.title || 'Add land / legal payment', 'Land share = the plot\'s share to ' + esc(ANJ_NAME) + ' (' + esc(inr(anjDpDefault())) + '). Maintenance = ' + esc(inr(anjMaintDefault())) + ' to Anjanee by a separate cheque. Legal = lawyer, stamp duty, registration and similar.', `
-    <div class="g2"><label>Payment type *<select id="na_kind"><option value="land">Land share · to Anjanee</option><option value="maint">Maintenance · to Anjanee</option><option value="legal">Legal</option></select></label>
+  openDlg(opt.title || 'Add land / legal payment', 'Land share (' + esc(inr(anjDpDefault())) + ') and maintenance (' + esc(inr(anjMaintDefault())) + ') are paid to ' + esc(ANJ_NAME) + ' by cheque. Vakil / legal = lawyer\'s fees, stamp duty, registration and similar.', `
+    <div class="g2"><label>Payment type *<select id="na_kind"><option value="land"${opt.kind === 'maint' || opt.kind === 'legal' ? '' : ' selected'}>Land share</option><option value="maint"${opt.kind === 'maint' ? ' selected' : ''}>Maintenance</option><option value="legal"${opt.kind === 'legal' ? ' selected' : ''}>Vakil / legal</option></select></label>
     <label>Plot *<select id="na_plot"><option value="">Choose a sold plot</option>${nos.map(n => { const l = reg[n]; return `<option value="${esc(n)}"${String(opt.plot) === String(n) ? ' selected' : ''}>Plot ${esc(n)}${l && l.owner ? ' · ' + esc(l.owner) : ''}${l && l.anjaneePaid ? ' · paid ' + esc(inr(l.anjaneePaid)) : ''}</option>`; }).join('')}</select></label></div>
-    <label id="na_tol" style="display:none">Paid to *<input id="na_to" placeholder="e.g. Advocate name, stamp duty, sub-registrar"></label>
+    <label id="na_tol" style="display:none">Paid to *<input id="na_to" placeholder="Vakil's name, stamp duty, sub-registrar…"></label>
     <label id="na_dpl">From the client's down payment<select id="na_dp"></select></label>
-    <div class="g2"><label>Date *<input type="date" id="na_date" value="${today()}"></label><label>Amount (₹) *<input id="na_amt" ${AMT_ATTR}></label>
-    <label>Mode${modeSel('na_mode', 'NEFT')}</label><label>Note<input id="na_note"></label></div>`, 'Save payment', () => {
+    <div class="g2"><label>Date *<input type="date" id="na_date" value="${today()}"></label><label>Amount (₹) *<input id="na_amt" ${AMT_ATTR}></label></div>
+    <div id="na_chqw" class="ajchq"><div class="ajchq-h">Cheque to ${esc(ANJ_NAME)}</div><div class="g2"><label>Cheque no.<input id="na_chq" inputmode="numeric" maxlength="12" placeholder="e.g. 004512"></label><label>Bank<input id="na_bank" placeholder="Drawn on which bank"></label></div></div>
+    <label id="na_model" style="display:none">Mode${modeSel('na_mode', 'Cheque')}</label>
+    <label>Note<input id="na_note"></label>`, 'Save payment', () => {
     const no = $('#na_plot').value, amt = Number($('#na_amt').value), date = $('#na_date').value, kind = $('#na_kind').value; const err = m => { $('#dlg_err').textContent = m; return false; };
     if (!no) return err('Choose the plot.'); if (!date) return err('Enter the date.'); if (!(amt > 0)) return err('Enter the amount.');
     const to = $('#na_to').value.trim(); if (kind === 'legal' && !to) return err('Enter who the legal payment was paid to.');
-    const dpid = kind === 'land' ? $('#na_dp').value : ''; const dp = dpid ? D.payments.find(p => p.id === dpid) : null;
+    const dpid = $('#na_dpl').style.display === 'none' ? '' : $('#na_dp').value; const dp = dpid ? D.payments.find(p => p.id === dpid) : null;
     if (dp && amt > dp.amount) return err(`The amount (${inr(amt)}) is more than that DP (${inr(dp.amount)}).`);
-    const e = {id: anjId(), kind, paidTo: kind === 'legal' ? to : ANJ_NAME, date, amount: amt, mode: $('#na_mode').value, ...pickDet(modeVals('na_mode')), note: $('#na_note').value.trim() || (dp ? 'From the DP' : null), by: ME.name, at: new Date().toISOString(),
+    const chq = kind !== 'legal'; // Anjanee is always paid by cheque
+    const e = {id: anjId(), kind, paidTo: kind === 'legal' ? to : ANJ_NAME, date, amount: amt, mode: chq ? 'Cheque' : $('#na_mode').value, ...pickDet(chq ? {payName: ANJ_NAME, payRef: $('#na_chq').value.trim(), payBank: $('#na_bank').value.trim()} : modeVals('na_mode')), note: $('#na_note').value.trim() || (dp ? 'From the DP' : null), by: ME.name, at: new Date().toISOString(),
       ...(dp ? {fromPay: dp.id, cid: (dp.clients || [])[0] || null} : {})};
     const sn = snap(); addAnjPay(no, e);
     closeDlg(); commit(sn, [{type: 'add', what: kind === 'legal' ? 'Legal payment' : kind === 'maint' ? 'Maintenance to Anjanee' : 'Payment to Anjanee', label: 'Plot ' + no + (kind === 'legal' ? ' · ' + to : '') + (dp ? ' · from DP' : ''), amount: amt}], inr(amt) + (kind === 'legal' ? ' legal payment' : kind === 'maint' ? ' maintenance to Anjanee' : ' to Anjanee') + ' saved for plot ' + no);
@@ -2343,11 +2385,13 @@ function anjaneeDlg(opt = {}) {
   let lastKind = $('#na_kind').value;
   const fillDp = () => { const no = $('#na_plot').value, kind = $('#na_kind').value; const list = no ? dpsOf(no) : [];
     if (kind !== lastKind) { lastKind = kind; const a = $('#na_amt'); a.value = kind === 'maint' ? anjMaintDefault() : ''; a.dispatchEvent(new Event('input', {bubbles: true}));
-      if (kind === 'maint') { const m = $('#na_mode'); m.value = 'Cheque'; m.dispatchEvent(new Event('change', {bubbles: true})); } }
-    $('#na_tol').style.display = kind === 'legal' ? '' : 'none'; $('#na_dpl').style.display = kind === 'land' && list.length ? '' : 'none';
-    $('#na_dp').innerHTML = '<option value="">Not from a DP</option>' + list.map(({p, b}) => { const used = anjOfPay(p.id).length; return `<option value="${esc(p.id)}"${opt.dp === p.id || (!opt.dp && !used && list.length === 1 && opt.fromDp) ? ' selected' : ''}>${esc(b.client || '')} · DP ${esc(inr(p.amount))} · ${esc(dmy(p.date))}${used ? ' · already paid from it' : ''}</option>`; }).join('');
+    }
+    $('#na_tol').style.display = kind === 'legal' ? '' : 'none'; $('#na_dpl').style.display = list.length ? '' : 'none';
+    $('#na_chqw').style.display = kind === 'legal' ? 'none' : ''; $('#na_model').style.display = kind === 'legal' ? '' : 'none';
+    const firstFree = opt.fromDp && !opt.dp ? (list.find(({p}) => !anjOfPay(p.id).length) || {}).p : null; // "Pay Anjanee from DP": the first DP not used yet
+    $('#na_dp').innerHTML = '<option value="">Not from a DP</option>' + list.map(({p, b}) => { const used = anjOfPay(p.id).length; return `<option value="${esc(p.id)}"${opt.dp === p.id || (firstFree && firstFree.id === p.id) ? ' selected' : ''}>${esc(b.client || '')} · DP ${esc(inr(p.amount))} · ${esc(dmy(p.date))}${used ? ' · already paid from it' : ''}</option>`; }).join('');
     pickDp(); };
-  const pickDp = () => { const p = D.payments.find(x => x.id === $('#na_dp').value); if (p && !$('#na_amt').value) { $('#na_amt').value = Math.min(Math.max(0, anjRemaining(landReg($('#na_plot').value))) || anjDpDefault(), p.amount); $('#na_amt').dispatchEvent(new Event('input', {bubbles: true})); } if (p && p.date) $('#na_date').value = p.date; };
+  const pickDp = () => { const p = D.payments.find(x => x.id === $('#na_dp').value); if (p && !$('#na_amt').value && $('#na_kind').value === 'land') { $('#na_amt').value = Math.min(Math.max(0, anjRemaining(landReg($('#na_plot').value))) || anjDpDefault(), p.amount); $('#na_amt').dispatchEvent(new Event('input', {bubbles: true})); } if (p && p.date) $('#na_date').value = p.date; };
   $('#na_plot').addEventListener('change', fillDp); $('#na_kind').addEventListener('change', fillDp); $('#na_dp').addEventListener('change', pickDp); fillDp();
 }
 // edit / remove one land or legal payment
@@ -2356,7 +2400,7 @@ function anjEditDlg(rid, pid) {
   openDlg('Edit payment · plot ' + esc(l.plot), (p.kind === 'legal' ? 'Legal · ' + esc(p.paidTo || '') : esc(KIND_LABEL[p.kind]) + ' · ' + esc(ANJ_NAME)) + (p.fromPay ? ' · from a client DP' : ''), `
     ${p.kind === 'legal' ? `<label>Paid to *<input id="ae_to" value="${esc(p.paidTo || '')}"></label>` : ''}
     <div class="g2"><label>Date *<input type="date" id="ae_date" value="${esc(p.date || '')}"></label><label>Amount (₹) *<input id="ae_amt" ${AMT_ATTR} value="${p.amount ?? ''}"></label>
-    <label>Mode${modeSel('ae_mode', p.mode || 'NEFT')}</label><label>Note<input id="ae_note" value="${esc(p.note || '')}"></label></div>
+    ${p.kind === 'legal' ? `<label>Mode${modeSel('ae_mode', p.mode || 'Cheque')}</label>` : `<label>Cheque no.<input id="ae_chq" inputmode="numeric" maxlength="12" value="${esc(p.payRef || '')}"></label><label>Bank<input id="ae_bank" value="${esc(p.payBank || '')}"></label>`}<label>Note<input id="ae_note" value="${esc(p.note || '')}"></label></div>
     <label class="ck" style="margin-top:6px"><input type="checkbox" id="ae_del"> Remove this payment</label>`, 'Save', () => {
     const err = m => { $('#dlg_err').textContent = m; return false; };
     const del = $('#ae_del').checked, amt = Number($('#ae_amt').value), date = $('#ae_date').value;
@@ -2364,12 +2408,12 @@ function anjEditDlg(rid, pid) {
     if (!del && p.kind === 'legal' && !$('#ae_to').value.trim()) return err('Enter who it was paid to.');
     const sn = snap(); const arr = [...l.anjaneePays];
     if (del) { arr.splice(i, 1); if (p.kind === 'land') l.anjaneePaid = (l.anjaneePaid || 0) - (Number(p.amount) || 0); }
-    else { const n = {...arr[i], date, amount: amt, mode: $('#ae_mode').value, ...Object.fromEntries(DETAIL_FIELDS.map(f => [f, null])), ...pickDet(modeVals('ae_mode')), note: $('#ae_note').value.trim() || null, ...(p.kind === 'legal' ? {paidTo: $('#ae_to').value.trim()} : {}), editedBy: ME.name};
+    else { const chq = p.kind !== 'legal'; const n = {...arr[i], date, amount: amt, mode: chq ? 'Cheque' : $('#ae_mode').value, ...Object.fromEntries(DETAIL_FIELDS.map(f => [f, null])), ...pickDet(chq ? {payName: ANJ_NAME, payRef: $('#ae_chq').value.trim(), payBank: $('#ae_bank').value.trim()} : modeVals('ae_mode')), note: $('#ae_note').value.trim() || null, ...(p.kind === 'legal' ? {paidTo: $('#ae_to').value.trim()} : {}), editedBy: ME.name};
       DETAIL_FIELDS.forEach(f => { if (n[f] == null) delete n[f]; }); arr[i] = n; if (p.kind === 'land') l.anjaneePaid = (l.anjaneePaid || 0) - (Number(p.amount) || 0) + amt; }
     l.anjaneePays = arr;
     closeDlg(); commit(sn, [{type: 'add', what: del ? 'Land/legal payment removed' : 'Land/legal payment changed', label: 'Plot ' + l.plot + ' · ' + inr(del ? p.amount : amt), amount: del ? p.amount : amt}], del ? 'Payment removed' : 'Payment saved');
   });
-  setTimeout(() => DETAIL_FIELDS.forEach(f => { const el = document.getElementById('ae_mode_' + f); if (el && p[f]) { el.value = p[f]; el.dispatchEvent(new Event('change', {bubbles: true})); } }), 0);
+  if (p.kind === 'legal') setTimeout(() => DETAIL_FIELDS.forEach(f => { const el = document.getElementById('ae_mode_' + f); if (el && p[f]) { el.value = p[f]; el.dispatchEvent(new Event('change', {bubbles: true})); } }), 0);
 }
 // "+ Add dastavej details" / "+ Add registry & maintenance" for a plot booked in the CRM (the old sheets only had these
 // for older plots): makes the empty record, then opens its pencil to fill it in.
