@@ -422,6 +422,7 @@ function agentView(D, user) {
   D.bookings.forEach(b => { if (!isOwnAgent(user, b.by)) for (const f of ['incentiveStatus', 'incentiveReleased', 'incentivePending']) delete b[f]; });
 }
 async function apiData(env, user) {
+  const loadedAt = now(); // the browser sends it back with its saves (apiOps: changes by others after this are not overwritten)
   const [recs, edits, steps, version] = await env.DB.batch([
     env.DB.prepare('SELECT coll, id, sr, data FROM records'),
     env.DB.prepare('SELECT id, coll, rec_id, field, old, new, label, undone, undo_of, user_name, role, at FROM edits ORDER BY id'),
@@ -447,6 +448,7 @@ async function apiData(env, user) {
   if (agent) agentView(D, user);
   return json({
     empty: recs.results.length === 0,
+    loadedAt,
     data: D,
     edits: agent ? [] : edits.results.map(e => ({...e, old: JSON.parse(e.old), new: JSON.parse(e.new), undone: !!e.undone})),
     steps: agent ? [] : steps.results.map(s => ({...s, data: JSON.parse(s.data)})),
@@ -467,6 +469,7 @@ async function apiOps(env, req, user) {
   const b = await req.json().catch(() => null);
   const ops = b && Array.isArray(b.ops) ? b.ops : null;
   if (!ops || !ops.length || ops.length > 400) return fail(400, 'Nothing to save.');
+  const since = typeof b.since === 'string' && /^\d{4}-\d\d-\d\dT/.test(b.since) ? b.since : null;
   const stmts = [];
   const assigned = {};
   const maxSr = {};
@@ -497,7 +500,7 @@ async function apiOps(env, req, user) {
         return fail(403, user.role === 'Admin' ? 'An Admin can undo Agents\' changes and their own. Ask a Super admin to undo this one.' : 'You can only undo your own changes.');
     }
     if (op.op === 'patch') {
-      if (typeof op.field !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(op.field) || ['id', 'sr'].includes(op.field)) return fail(400, 'This field cannot be changed.');
+      if (typeof op.field !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(op.field) || ['id', 'sr', '__proto__', 'constructor', 'prototype'].includes(op.field)) return fail(400, 'This field cannot be changed.');
       const key = op.coll + '|' + op.id;
       const cur = working[key] || await getRec(op.coll, op.id);
       if (!cur) return fail(404, 'This record no longer exists. Refresh the page.');
@@ -536,6 +539,13 @@ async function apiOps(env, req, user) {
       const data = op.data;
       if (op.coll === 'plotOwners' ? typeof data !== 'string' : (!data || typeof data !== 'object' || Array.isArray(data))) return fail(400, 'Bad record.');
       const key = op.coll + '|' + op.id;
+      // two people at once (Dec 2026 audit): a whole record is sent back from the browser's copy, so if someone else saved
+      // this record after that copy was loaded, saving it would wipe their change — refuse; the page reloads with the latest
+      if (since && !working[key] && !op.grp) {
+        const meta = await env.DB.prepare('SELECT updated_at, updated_by FROM records WHERE coll = ? AND id = ?').bind(op.coll, op.id).first();
+        if (meta && meta.updated_at > since && meta.updated_by && meta.updated_by !== user.name && meta.updated_by !== 'update')
+          return fail(409, `${meta.updated_by} just changed ${({clients: 'this client folder', bookings: 'this plot\'s booking', payments: 'a payment of this client', visits: 'this site visit', plots: 'plot ' + op.id, plotOwners: 'plot ' + op.id, notes: 'a remark', mou: 'this MOU sheet', landowners: 'this plot\'s register / Land & legal record', incentives: 'an incentive row', expenses: 'an expense'})[op.coll] || 'the same record'}. Nothing was saved — the page reloads with the latest data, then please do it again.`);
+      }
       const cur = working[key] || await getRec(op.coll, op.id);
       const lock = lockError(user, op.coll, cur, data);
       if (lock) return fail(403, lock);
@@ -783,32 +793,33 @@ export default {
       if (req.method !== 'GET') {
         // basic protection against requests sent from other websites
         const origin = req.headers.get('origin');
-        if (origin && new URL(origin).host !== url.host) return fail(403, 'Request from another website was blocked.');
+        let from = null; try { from = origin ? new URL(origin).host : null; } catch (e) { from = '?'; } // "null" or a broken origin = another website
+        if (origin && from !== url.host) return fail(403, 'Request from another website was blocked.');
         if (!(req.headers.get('content-type') || '').includes('application/json')) return fail(415, 'Send JSON.');
       }
-      if (path === '/api/me' && req.method === 'GET') return apiMe(env, req);
-      if (path === '/api/setup' && req.method === 'POST') return apiSetup(env, req);
-      if (path === '/api/login' && req.method === 'POST') return apiLogin(env, req);
-      if (path === '/api/logout' && req.method === 'POST') return apiLogout(env, req);
+      if (path === '/api/me' && req.method === 'GET') return await apiMe(env, req);
+      if (path === '/api/setup' && req.method === 'POST') return await apiSetup(env, req);
+      if (path === '/api/login' && req.method === 'POST') return await apiLogin(env, req);
+      if (path === '/api/logout' && req.method === 'POST') return await apiLogout(env, req);
 
       const user = await currentUser(env, req);
       if (!user) return fail(401, 'Please sign in again.');
       // a user given a starting password must set their own before doing anything else
       if (user.must_change && !['/api/password', '/api/logout'].includes(path)) return fail(403, 'Set your own password first.');
-      if (path === '/api/data' && req.method === 'GET') return apiData(env, user);
-      if (path === '/api/version' && req.method === 'GET') return apiVersion(env);
-      if (path === '/api/ops' && req.method === 'POST') return apiOps(env, req, user);
-      if (path === '/api/password' && req.method === 'POST') return apiPassword(env, req, user);
-      if (path === '/api/import' && req.method === 'POST') return apiImport(env, req, user);
-      if (path === '/api/trash' && req.method === 'GET') return apiTrash(env, user);
-      if (path === '/api/restore' && req.method === 'POST') return apiRestore(env, req, user);
-      if (path === '/api/users') return apiUsers(env, req, user);
-      if (path === '/api/backups' && (req.method === 'GET' || req.method === 'POST')) return apiBackups(env, req, user);
+      if (path === '/api/data' && req.method === 'GET') return await apiData(env, user);
+      if (path === '/api/version' && req.method === 'GET') return await apiVersion(env);
+      if (path === '/api/ops' && req.method === 'POST') return await apiOps(env, req, user);
+      if (path === '/api/password' && req.method === 'POST') return await apiPassword(env, req, user);
+      if (path === '/api/import' && req.method === 'POST') return await apiImport(env, req, user);
+      if (path === '/api/trash' && req.method === 'GET') return await apiTrash(env, user);
+      if (path === '/api/restore' && req.method === 'POST') return await apiRestore(env, req, user);
+      if (path === '/api/users') return await apiUsers(env, req, user);
+      if (path === '/api/backups' && (req.method === 'GET' || req.method === 'POST')) return await apiBackups(env, req, user);
       const bk = path.match(/^\/api\/backups\/(\d+)(\/restore)?$/);
-      if (bk && !bk[2] && req.method === 'GET') return apiBackupFile(env, user, Number(bk[1]));
-      if (bk && bk[2] && req.method === 'POST') return apiBackupRestore(env, user, Number(bk[1]));
+      if (bk && !bk[2] && req.method === 'GET') return await apiBackupFile(env, user, Number(bk[1]));
+      if (bk && bk[2] && req.method === 'POST') return await apiBackupRestore(env, user, Number(bk[1]));
       const m = path.match(/^\/api\/users\/(\d+)$/);
-      if (m && req.method === 'PATCH') return apiUserUpdate(env, req, user, Number(m[1]));
+      if (m && req.method === 'PATCH') return await apiUserUpdate(env, req, user, Number(m[1]));
       return fail(404, 'Not found.');
     } catch (e) {
       console.error(e);

@@ -125,6 +125,7 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .seg{padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2);cursor:pointer;white-space:nowrap;transition:background var(--ease),color var(--ease)}
 .seg:hover{color:var(--ink);background:var(--ghost-h)}.seg.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow-sm)}
 @media (max-width:640px){.cmeta{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.cmeta .mi{padding:0;border:0}}
+@media (max-width:420px){.card h2{flex-wrap:wrap}.card h2 .src{white-space:normal;flex-basis:100%;margin-left:0}}
 .dmyw{position:relative;display:block;min-width:0}.dmyw>input{width:100%;padding-right:42px!important}
 .dmy-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;background:transparent;border-radius:8px;color:var(--ink3);cursor:pointer;display:flex;align-items:center;justify-content:center}
 .dmy-btn:hover{background:var(--ghost);color:var(--ink)}.dmy-btn .ico{width:18px;height:18px}
@@ -564,8 +565,9 @@ const mapEdit = e => ({eid: e.id, coll: e.coll, id: e.rec_id, field: e.field, ol
 const mapStep = s => ({...s.data, type: s.type, at: s.at, role: s.role, user: s.user_name});
 let store = {edits: LOG.edits.map(mapEdit), flows: LOG.steps.map(mapStep), added: {visits: [], expenses: []}, role: ME.role};
 let myVersion = LOG.version;
+let LOADED_AT = null; // server time of the data this page shows (sent with every save; see apiOps)
 async function sendOps(ops) {
-  const r = await api('/api/ops', {body: {ops}});
+  const r = await api('/api/ops', {body: {ops, since: LOADED_AT}});
   myVersion = Math.max(myVersion, r.version);
   Object.entries(r.sr || {}).forEach(([k, sr]) => { const [coll, id] = k.split('|'); const o = IDX[coll] && IDX[coll][id]; if (o) o.sr = sr; });
   (r.edits || []).forEach(e => store.edits.push(mapEdit(e)));
@@ -585,12 +587,20 @@ function diffOps(s) {
   return ops;
 }
 let saving = false;
+// A save failed: the screen may show a change the server doesn't have, so the page is loaded again from the server.
+// Offline, it waits for the connection to come back instead of reloading into the browser's "no internet" page;
+// signed out, the sign-in screen stays (the page reloads after signing in).
+function failReload(e) {
+  if (!document.getElementById('login').hidden) { toast(e.message); return; }
+  if (navigator.onLine === false) { toast(e.message + ' The page reloads when the internet is back.'); addEventListener('online', () => location.reload(), {once: true}); return; }
+  toast(e.message + ' Reloading…'); setTimeout(() => location.reload(), 2500);
+}
 async function commit(s, steps, okMsg, go) {
   const ops = diffOps(s).concat(steps.map(f => ({op: 'step', type: f.type, data: f})));
   reindex(); if (go && location.hash !== go) location.hash = go; else render();
   saving = true;
   try { await sendOps(ops); steps.forEach(f => store.flows.push({...f, user: ME.name, role: ME.role, at: new Date().toISOString()})); toast(okMsg); render(); }
-  catch (e) { toast(e.message + ' Reloading…'); setTimeout(() => location.reload(), 2500); }
+  catch (e) { failReload(e); }
   finally { saving = false; }
 }
 // Saves new records of collections that snap() doesn't track (contractors, ledger, dastavej, registry).
@@ -600,7 +610,7 @@ async function saveRecs(puts, step, msg, go, after) {
   try {
     await sendOps(puts.map(([coll, o]) => ({op: 'put', coll, id: o.id, data: o})).concat([{op: 'step', type: 'add', data: step}]));
     store.flows.push({...step, type: 'add', user: ME.name, role: ME.role, at: new Date().toISOString()}); toast(msg); render(); if (after) after();
-  } catch (e) { toast(e.message + ' Reloading…'); setTimeout(() => location.reload(), 2500); }
+  } catch (e) { failReload(e); }
   finally { saving = false; }
 }
 // Opens the pencil of the block that shows field `coll|id|…` (used right after a new record is added).
@@ -2771,7 +2781,7 @@ function deleteDlg(coll, id, go) {
     if (go) location.hash = go; else render();
     saving = true;
     sendOps(ops).then(() => { TRASH = null; store.flows.push({type: 'delete', grp, label, user: ME.name, role: ME.role, at: new Date().toISOString()}); toast('Deleted. You can restore it from Deleted items.'); render(); })
-      .catch(e => { toast(e.message + ' Reloading…'); setTimeout(() => location.reload(), 2500); }).finally(() => { saving = false; });
+      .catch(e => { failReload(e); }).finally(() => { saving = false; });
   });
   const ok = $('[data-dlgok]'); if (ok) ok.classList.add('danger');
 }
@@ -3318,6 +3328,7 @@ function showImport(user) {
     if (me.user.mustChange) return showSetPassword(me.user);
     const all = await api('/api/data');
     if (all.empty) return showImport(me.user);
+    LOADED_AT = all.loadedAt || null;
     startApp(all.data, me.user, all);
   } catch (e) { const b = document.getElementById('bootMsg'); if (b) b.textContent = e.message; }
 })();

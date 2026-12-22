@@ -55,6 +55,19 @@ with sync_playwright() as p:
     ok(A['data']['incentives'] == [], 'Agent "Sec Agent" receives no other agent\'s incentive rows')
     mo = {'id': 'MOUSEC', 'cid': 'x', 'bid': 'x', 'plot': '1', 'amount': 1, 'plan': []}
     ok(ag.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'mou', 'id': 'MOUSEC', 'data': mo, 'newSr': True}]})).status == 403, 'an Agent cannot create or change an MOU sheet (403)')
+    # 8) two people at once (Dec 2026 audit): a whole-record save from an old copy must not wipe someone else's newer change
+    ad, _ = ctx('secadmin', ip='10.9.9.9'); A1 = ad.get(U + '/api/data').json(); t0 = A1['loadedAt']
+    cc = next(c for c in A1['data']['clients'] if c.get('name'))
+    r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'clients', 'id': cc['id'], 'field': 'docStatus', 'value': 'MOU done'}]}))
+    st = ad.post(U + '/api/ops', headers=J, data=json.dumps({'since': t0, 'ops': [{'op': 'put', 'coll': 'clients', 'id': cc['id'], 'data': {**cc, 'name': cc['name'] + ' (old copy)'}}]}))
+    ok(st.status == 409 and 'Nothing was saved' in st.text(), 'saving a whole record from an old copy after someone else changed it is refused (409): %s' % st.text()[:120])
+    A2 = ad.get(U + '/api/data').json(); c2 = next(c for c in A2['data']['clients'] if c['id'] == cc['id'])
+    ok(c2.get('docStatus') == 'MOU done' and c2['name'] == cc['name'], "the other person's change is kept")
+    ok(ad.post(U + '/api/ops', headers=J, data=json.dumps({'since': A2['loadedAt'], 'ops': [{'op': 'put', 'coll': 'clients', 'id': cc['id'], 'data': c2}]})).status == 200
+       and ad.post(U + '/api/ops', headers=J, data=json.dumps({'since': A2['loadedAt'], 'ops': [{'op': 'put', 'coll': 'clients', 'id': cc['id'], 'data': c2}]})).status == 200, 'with the latest copy it saves, also twice in a row (own changes never block)')
+    for org in ['null', 'not a url']:
+        ok(r.post(U + '/api/ops', headers={**J, 'origin': org}, data=json.dumps({'ops': []})).status == 403, 'a broken Origin (%s) is refused (403), not a server error' % org)
+    ok(r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'clients', 'id': cc['id'], 'field': '__proto__', 'value': {'a': 1}}]})).status == 400, 'the field name __proto__ is refused')
     pay = next(x for x in D['payments'] if x['clients']); cl = next(c for c in D['clients'] if c['bookings'])
     tries = {
       'change a payment amount': [{'op': 'patch', 'coll': 'payments', 'id': pay['id'], 'field': 'amount', 'value': 1}],
