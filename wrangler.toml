@@ -2,6 +2,13 @@ name = "tatva-crm"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
 
+# Own web address (owner, Dec 2026): crm.tradeprop.in. The tradeprop.in zone is in this Cloudflare account
+# (nameservers moved from GoDaddy); the workers.dev address keeps working too.
+workers_dev = true   # keep tatva-crm.vaistack-cs.workers.dev working
+routes = [
+  { pattern = "crm.tradeprop.in", custom_domain = true }
+]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

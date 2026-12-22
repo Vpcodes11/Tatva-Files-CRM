@@ -6,6 +6,8 @@ U = 'http://localhost:8787/'
 def ok(c, m): print(('PASS ' if c else 'FAIL ') + m)
 hdr = open('public/_headers').read()
 csp = re.search(r'https://tatva-crm\.vaistack-cs\.workers\.dev/\*\s*\n\s*Content-Security-Policy:\s*(.+)', hdr).group(1).strip()
+own = re.search(r'https://crm\.tradeprop\.in/\*\s*\n\s*Content-Security-Policy:\s*(.+)', hdr)
+ok(own and own.group(1).strip() == csp, 'crm.tradeprop.in gets the same policy as the workers.dev address')
 ok("'unsafe-eval'" not in csp and "object-src 'none'" in csp and "frame-ancestors 'none'" in csp and "connect-src 'self'" in csp, 'policy blocks eval, plugins, framing and sending data to other sites')
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome'); errs = []

@@ -3,7 +3,7 @@
 ## What this is
 An in-house web app for **Tatva by Tradeprop** (real estate: plots and weekend villas at Nal Village / Nalsarovar, near Ahmedabad; one project, "TATVA Villas & Plots", 415 plots). It replaces the company's Excel sheets for site visits, client holds/bookings/payments, plots, sold plots, the land partner (Anjanee Infraspace), contractors, site expenses and agent incentives. The owner is Vaibhav Pamnani (GitHub `Vpcodes11`). Reply to him in **English**, plainly; he is not a developer.
 
-Live: https://tatva-crm.vaistack-cs.workers.dev — every push to `main` deploys automatically (Cloudflare Workers Builds, worker name `tatva-crm`, Cloudflare account vaistack.cs@gmail.com). There is no other deploy step.
+Live: **https://crm.tradeprop.in** (owner, Dec 22 2026: tradeprop.in's nameservers moved from GoDaddy to this Cloudflare account; `routes` custom domain in `wrangler.toml`, `workers_dev = true` keeps https://tatva-crm.vaistack-cs.workers.dev working too; the domain is still registered at GoDaddy; `public/_headers` has the same CSP for both hosts) — every push to `main` deploys automatically (Cloudflare Workers Builds, worker name `tatva-crm`, Cloudflare account vaistack.cs@gmail.com). There is no other deploy step.
 
 ## Stack (free Cloudflare plan)
 - `public/index.html` — the whole website: one file, plain JS, no framework, no build. Hash routes (`#/visits`, `#/client/<id>`, …).
