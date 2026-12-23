@@ -126,6 +126,8 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
 .seg:hover{color:var(--ink);background:var(--ghost-h)}.seg.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow-sm)}
 @media (max-width:640px){.cmeta{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.cmeta .mi{padding:0;border:0}}
 @media (max-width:420px){.card h2{flex-wrap:wrap}.card h2 .src{white-space:normal;flex-basis:100%;margin-left:0}}
+/* very long text without spaces (a pasted link, a long name) wraps instead of pushing the page sideways (Dec 2026 audit) */
+.crumbs,h1,h2,h3,.kv,.cmeta,.note,.sub,p,.anjcard,.dlg .db{overflow-wrap:anywhere}td{overflow-wrap:break-word}#view div>a,#view li>a{overflow-wrap:anywhere}
 .dmyw{position:relative;display:block;min-width:0}.dmyw>input{width:100%;padding-right:42px!important}
 .dmy-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;background:transparent;border-radius:8px;color:var(--ink3);cursor:pointer;display:flex;align-items:center;justify-content:center}
 .dmy-btn:hover{background:var(--ghost);color:var(--ink)}.dmy-btn .ico{width:18px;height:18px}
@@ -1079,6 +1081,18 @@ function amtHint(t) {
   h.textContent = d && Number(d) >= 1000 ? inr(d) : '';
 }
 document.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('amt')) amtHint(e.target); });
+// Save of a pop-up form (button or Enter). A second click / Enter while a save is still going is ignored, so a double
+// click can never save the same thing twice (Dec 2026 audit); a form whose save waits for the server shows "Saving…".
+let dlgBusy = false;
+function runDlgSave() {
+  if (dlgBusy || !dlgSave || !datesOk()) return;
+  const r = dlgSave();
+  if (r && typeof r.then === 'function') {
+    dlgBusy = true; const b = $('[data-dlgok]'), lbl = b && b.textContent; if (b) { b.disabled = true; b.textContent = 'Saving…'; }
+    const done = () => { dlgBusy = false; const b2 = $('[data-dlgok]'); if (b2 && b2 === b) { b2.disabled = false; b2.textContent = lbl; } };
+    r.then(done, done);
+  }
+}
 const openDlg = (title, subtitle, body, saveLabel, onSave, wide) => {
   if (!$('#dlg').firstChild) dlgReturn = document.activeElement;
   $('#dlg').innerHTML = `<div class="dbg" data-dlgbg><div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="dlg_title"><i class="grab"></i><div class="dh"><div><h3 id="dlg_title">${title}</h3>${subtitle ? `<small>${subtitle}</small>` : ''}</div><button class="dx" data-dlgclose aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -1090,7 +1104,7 @@ document.addEventListener('click', e => {
   if ($('#dlg').firstChild) {
     if (t.closest('[data-dlgclose]') || (t.matches('[data-dlgbg]') && dlgDownOnBg)) { e.stopPropagation(); closeDlg(); return; }
     if (t.matches('[data-dlgbg]')) { e.stopPropagation(); return; }
-    if (t.closest('[data-dlgok]')) { e.stopPropagation(); if (dlgSave && datesOk()) dlgSave(); return; }
+    if (t.closest('[data-dlgok]')) { e.stopPropagation(); runDlgSave(); return; }
     const na = t.closest('[data-newag]'); if (na) { e.stopPropagation(); addAgentChip(na.parentNode.querySelector('[data-newag-in]')); return; }
     const chip = t.closest('[data-chip]'); if (chip) { e.stopPropagation(); if (chip.parentNode.hasAttribute('data-multi')) chip.classList.toggle('on'); else chip.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === chip)); if (chip.parentNode.dataset.group === 'deal') dealFields(); chip.parentNode.dispatchEvent(new Event('change', {bubbles: true})); return; }
     const dg = t.closest('.dlg [data-go]'); if (dg) { e.stopPropagation(); closeDlg(); location.hash = dg.dataset.go; return; }
@@ -1213,7 +1227,7 @@ document.addEventListener('keydown', e => {
     if (fs.length && (e.shiftKey ? document.activeElement === fs[0] : document.activeElement === fs[fs.length - 1])) { e.preventDefault(); (e.shiftKey ? fs[fs.length - 1] : fs[0]).focus(); }
     else if (fs.length && !$('#dlg').contains(document.activeElement)) { e.preventDefault(); fs[0].focus(); } return; }
   if (e.key === 'Enter' && e.target.matches && e.target.matches('button,[tabindex]')) return; // Enter on Cancel / a chip / a tile = that button, not Save
-  if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.closest && e.target.closest('.dlg')) { e.preventDefault(); if (dlgSave && datesOk()) dlgSave(); }
+  if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.closest && e.target.closest('.dlg')) { e.preventDefault(); runDlgSave(); }
 }, true);
 document.addEventListener('input', e => { if (e.target.id === 'nv_phone') visitDupHint(); });
 function describe(coll, o) {

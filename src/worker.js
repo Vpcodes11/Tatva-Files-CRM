@@ -468,7 +468,12 @@ async function apiVersion(env) {
 // patch: {op:'patch', coll, id, field, value, label, undoOf?}
 // put:   {op:'put', coll, id, data, newSr?}   (create or replace a whole record)
 // step:  {op:'step', type, data}               (a hold / booking / payment / lapse / new visit, for the history list)
+// size limits (Dec 2026 audit: a 5 MB note was accepted, and every page load downloads all records): one save ≤ 2 MB,
+// one record ≤ 100 KB (the biggest real record is about 1.5 KB), one typed value ≤ 20,000 characters
+const MAX_OPS_BYTES = 2e6, MAX_REC_CHARS = 1e5, MAX_VALUE_CHARS = 2e4;
+const TOO_BIG = 'This is too long to save. Please shorten the text (a note can be up to 20,000 characters).';
 async function apiOps(env, req, user) {
+  if (Number(req.headers.get('content-length') || 0) > MAX_OPS_BYTES) return fail(413, TOO_BIG);
   const b = await req.json().catch(() => null);
   const ops = b && Array.isArray(b.ops) ? b.ops : null;
   if (!ops || !ops.length || ops.length > 400) return fail(400, 'Nothing to save.');
@@ -508,6 +513,7 @@ async function apiOps(env, req, user) {
       const cur = working[key] || await getRec(op.coll, op.id);
       if (!cur) return fail(404, 'This record no longer exists. Refresh the page.');
       if (op.coll === 'payments' && op.field === 'amount' && op.value !== cur.amount && !okMoney(op.value)) return fail(400, 'A payment amount must be a number of rupees (0 or more).');
+      if (JSON.stringify(op.value ?? null).length > MAX_VALUE_CHARS) return fail(413, TOO_BIG);
       const next = {...cur, [op.field]: op.value === undefined ? null : op.value};
       let lapsedVisit = false; // a lapsed client's visit shows as Lapsed, whatever the old sheet status (e.g. DONE) says
       if (op.coll === 'visits' && op.field === 'status' && cur.client) {
@@ -542,6 +548,7 @@ async function apiOps(env, req, user) {
     } else if (op.op === 'put') {
       const data = op.data;
       if (op.coll === 'plotOwners' ? typeof data !== 'string' : (!data || typeof data !== 'object' || Array.isArray(data))) return fail(400, 'Bad record.');
+      if (JSON.stringify(data).length > MAX_REC_CHARS) return fail(413, TOO_BIG);
       const key = op.coll + '|' + op.id;
       // two people at once (Dec 2026 audit): a whole record is sent back from the browser's copy, so if someone else saved
       // this record after that copy was loaded, saving it would wipe their change — refuse; the page reloads with the latest
@@ -588,6 +595,7 @@ async function apiOps(env, req, user) {
       stmts.push(env.DB.prepare('DELETE FROM records WHERE coll = ? AND id = ?').bind(op.coll, op.id));
     } else if (op.op === 'step') {
       if (!['hold', 'book', 'pay', 'lapse', 'visit', 'expense', 'delete', 'add'].includes(op.type)) return fail(400, 'Unknown step.');
+      if (JSON.stringify(op.data || {}).length > MAX_VALUE_CHARS) return fail(413, TOO_BIG);
       stmts.push(env.DB.prepare('INSERT INTO steps (type, data, user_id, user_name, role) VALUES (?,?,?,?,?)')
         .bind(op.type, JSON.stringify(op.data || {}), user.id, user.name, user.role));
     } else return fail(400, 'Unknown change.');

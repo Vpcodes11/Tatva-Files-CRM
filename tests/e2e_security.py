@@ -73,6 +73,9 @@ with sync_playwright() as p:
         ok(r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'payments', 'id': pz['id'], 'field': 'amount', 'value': bad}]})).status == 400
            and r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'payments', 'id': 'PAYBAD', 'data': {'id': 'PAYBAD', 'amount': bad, 'clients': [], 'plots': []}, 'newSr': True}]})).status == 400,
            'a payment amount of %r is refused by the server (pencil and new payment)' % (bad,))
+    big = lambda n: r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'notes', 'id': 'NBIG%d' % n, 'data': {'id': 'NBIG%d' % n, 'client': cc['id'], 'text': 'x' * n, 'date': '2026-12-23'}, 'newSr': True}]})).status
+    ok(big(5000) == 200 and big(150000) == 413 and big(3000000) == 413, 'a normal note saves; a 150,000-letter record or a 3 MB save is refused (413)')
+    ok(r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'clients', 'id': cc['id'], 'field': 'remarks', 'value': 'y' * 25000}]})).status == 413, 'a 25,000-letter value typed with the pencil is refused (413)')
     pay = next(x for x in D['payments'] if x['clients']); cl = next(c for c in D['clients'] if c['bookings'])
     tries = {
       'change a payment amount': [{'op': 'patch', 'coll': 'payments', 'id': pay['id'], 'field': 'amount', 'value': 1}],
