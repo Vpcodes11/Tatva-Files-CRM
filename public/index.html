@@ -1426,7 +1426,7 @@ function noteDlg(cid) {
   $('#nt_text').focus();
 }
 const openAddVisit = () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const chips = (name, list, on) => `<div class="chips" data-group="${name}">${list.map(x => `<button type="button" class="chip${x === on ? ' on' : ''}" data-chip="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   openDlg('Register a site visit', 'Every visitor is registered here first. It goes to the top of the Site visits list.', `
   <div class="sec">Visitor</div>
@@ -1516,7 +1516,8 @@ const agentSelect = (id, f, cur) => { const list = OPTS.agents; const all = cur 
   return `<select id="${id}"${f ? ` data-f="${f}"` : ''}><option value="">Choose who took the cash</option>${all.map(a => `<option${a === cur ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>`; };
 const modeVals = idn => Object.fromEntries(DETAIL_FIELDS.map(f => { const i = document.getElementById(idn + '_' + f); return [f, i && i.value.trim() || null]; }));
 document.addEventListener('change', e => { if (e.target.matches && e.target.matches('select[data-mode]')) { renderDet(e.target); syncTiles(e.target); } });
-const today = () => new Date().toISOString().slice(0, 10);
+// today's date on this device (India time), yyyy-mm-dd — toISOString() would give the London date, i.e. yesterday before 5:30 am
+const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
 const stamp = () => Date.now().toString(36);
 function runFlow(f, msg, go) {
   const s = snap(); applyFlow(f); closeDlg(); commit(s, [f], msg, go);
@@ -1886,7 +1887,7 @@ const MOU_DEFAULT_COLS = ['month', 'outstanding', 'planAmt', 'due', 'recDate', '
 const AC_NAMES = ['TRPL', 'Anjanee Infraspace Limited'];
 const mouOfBooking = bid => D.mou.find(m => m.bid === bid) || null;
 const mouPays = m => D.payments.filter(p => p.mouOf === m.id);
-const todayISO = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+const todayISO = () => today();
 const addMonths = (iso, k) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + k, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; };
 // the schedule: `months` rows of `monthly`, the last one adjusted so the rows add up to the MOU amount exactly
@@ -2508,7 +2509,7 @@ function ledgerDlg(name) {
   });
 }
 const addExpenseForm = () => `<div class="card"><h2>New site expense</h2><div class="addform">
-  <label>Date<input type="date" id="ne_date" value="${new Date().toISOString().slice(0, 10)}"></label><label>Particulars<input id="ne_part"></label>
+  <label>Date<input type="date" id="ne_date" value="${today()}"></label><label>Particulars<input id="ne_part"></label>
   <label>For<select id="ne_for">${OPTS.forWhat.map(x => `<option>${x}</option>`).join('')}</select></label>
   <label>Type<select id="ne_type">${['Material Exp', 'Labour Exp', 'Machinery Exp', 'Sub Contractor Pay', 'Electricity Exp', 'Diesel & Petrol Exp', 'Water Exp', 'Plumbing Exp', 'Site Sillak', 'LandOwner Advance Pay', 'Other'].map(x => `<option>${x}</option>`).join('')}</select></label>
   <label>Contractor<select id="ne_con"><option value="">None</option>${D.contractors.map(c => `<option>${esc(c.name)}</option>`).join('')}</select></label>
@@ -2674,7 +2675,7 @@ function makeCsv(s) {
   return new Blob(['﻿' + [s.head, ...s.rows].map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'});
 }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
-const fileStamp = () => new Date().toISOString().slice(0, 10);
+const fileStamp = () => today();
 const safeName = s => String(s || 'Export').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'Export';
 function exportTable(key, fmt) {
   const T = TABLES[key]; if (!T) return;
