@@ -68,6 +68,11 @@ with sync_playwright() as p:
     for org in ['null', 'not a url']:
         ok(r.post(U + '/api/ops', headers={**J, 'origin': org}, data=json.dumps({'ops': []})).status == 403, 'a broken Origin (%s) is refused (403), not a server error' % org)
     ok(r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'clients', 'id': cc['id'], 'field': '__proto__', 'value': {'a': 1}}]})).status == 400, 'the field name __proto__ is refused')
+    pz = next(x for x in A2['data']['payments'] if isinstance(x.get('amount'), int) and x['amount'] > 0)
+    for bad in [-500, 'abc', None, 1e12]:
+        ok(r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'patch', 'coll': 'payments', 'id': pz['id'], 'field': 'amount', 'value': bad}]})).status == 400
+           and r.post(U + '/api/ops', headers=J, data=json.dumps({'ops': [{'op': 'put', 'coll': 'payments', 'id': 'PAYBAD', 'data': {'id': 'PAYBAD', 'amount': bad, 'clients': [], 'plots': []}, 'newSr': True}]})).status == 400,
+           'a payment amount of %r is refused by the server (pencil and new payment)' % (bad,))
     pay = next(x for x in D['payments'] if x['clients']); cl = next(c for c in D['clients'] if c['bookings'])
     tries = {
       'change a payment amount': [{'op': 'patch', 'coll': 'payments', 'id': pay['id'], 'field': 'amount', 'value': 1}],

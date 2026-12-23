@@ -224,6 +224,9 @@ const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {status, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers}});
 const fail = (status, error) => json({error}, status);
 const now = () => new Date().toISOString();
+// a payment's amount as saved by the forms: a plain number of rupees, 0 or more (Dec 2026 audit: the server checks it too;
+// old-sheet amounts are only checked when they are changed)
+const okMoney = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e10;
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
 
@@ -504,6 +507,7 @@ async function apiOps(env, req, user) {
       const key = op.coll + '|' + op.id;
       const cur = working[key] || await getRec(op.coll, op.id);
       if (!cur) return fail(404, 'This record no longer exists. Refresh the page.');
+      if (op.coll === 'payments' && op.field === 'amount' && op.value !== cur.amount && !okMoney(op.value)) return fail(400, 'A payment amount must be a number of rupees (0 or more).');
       const next = {...cur, [op.field]: op.value === undefined ? null : op.value};
       let lapsedVisit = false; // a lapsed client's visit shows as Lapsed, whatever the old sheet status (e.g. DONE) says
       if (op.coll === 'visits' && op.field === 'status' && cur.client) {
@@ -547,6 +551,7 @@ async function apiOps(env, req, user) {
           return fail(409, `${meta.updated_by} just changed ${({clients: 'this client folder', bookings: 'this plot\'s booking', payments: 'a payment of this client', visits: 'this site visit', plots: 'plot ' + op.id, plotOwners: 'plot ' + op.id, notes: 'a remark', mou: 'this MOU sheet', landowners: 'this plot\'s register / Land & legal record', incentives: 'an incentive row', expenses: 'an expense'})[op.coll] || 'the same record'}. Nothing was saved — the page reloads with the latest data, then please do it again.`);
       }
       const cur = working[key] || await getRec(op.coll, op.id);
+      if (op.coll === 'payments' && (!cur || data.amount !== cur.amount) && !okMoney(data.amount)) return fail(400, 'A payment amount must be a number of rupees (0 or more).');
       const lock = lockError(user, op.coll, cur, data);
       if (lock) return fail(403, lock);
       if (op.coll === 'bookings') { const no = await lapseRefusal(env, cur, data, getRec); if (no) return fail(403, no); }
