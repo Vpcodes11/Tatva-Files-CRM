@@ -145,6 +145,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .rfnote.slim{background:none;border:none;padding:0;color:var(--ink3);font-size:12.5px}
 .regsec:not(:empty){margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 .regsec .emptyadd>div{flex:1 1 160px}
+.mou2{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 .dvrow{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}
 @media (max-width:1450px){.dvrow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .rfsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:2px}
@@ -1821,12 +1822,11 @@ V.client = id => {
         cell('MOU', `<button type="button" class="tgl${mOn ? ' on' : ''}" data-mouopt="${esc(b.id)}" title="${mOn ? 'MOU opted · click to turn off' : 'Click to turn MOU on'}"><i></i>${mOn ? 'Opted' : 'Not opted'}</button>` + (mOn ? '' : '<div class="muted" style="font-size:11.5px;margin-top:3px">Turn on to fill in the MOU details</div>')),
         cell('MOU date', ed('bookings', b, 'mouDate', 'date'), !mOn),
         cell('MOU plan', ed('bookings', b, 'mouPlan', 'select', 'mouPlan') + `<span hidden data-own-label>${ed('bookings', b, 'mouNo')}</span>`, !mOn), // MOU number stays editable in the pencil
-        sep,
         ...(ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:11.5px;font-weight:400">incl. increments ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
             cell('Monthly EMI', inr(ms.monthly)), cell('Received till now', `<b style="color:var(--sold)">${inr(mk.got)}</b>`), cell('Remaining', `<b${mk.remaining > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, mk.remaining))}</b>`)]
           : [cell('MOU start date', ed('bookings', b, 'mouStart', 'date'), !mOn), cell('MOU amount', ed('bookings', b, 'mouAmount', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn),
             cell('Monthly EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn), cell('Received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn), cell('Remaining', ed('bookings', b, 'mouRemaining', 'money'), !mOn)]),
-        cell('Next due', nextDue, !mOn && !ms), cell('MOU sheet', sheetCell), '<div></div>'].join('') : ''}
+        `<div class="mou2">${cell('Next due', nextDue, !mOn && !ms)}${cell('MOU sheet', sheetCell)}</div>`].join('') : ''}
       ${sep}<div class="dvrow">${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Actual Dastavej Date', d ? ed('dastavej', d, 'actualDate', 'date') : '—')}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div></div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
     return `<div class="card"><h2>Plot ${esc(p)} ${b ? ed('bookings', b, 'outcome', 'select', 'outcome', `<span class="badge ${isConvertedBooking(b) ? 'b-sold' : hold ? 'b-hold' : 'b-lapsed'}">${val(outcomeLabel(b))}</span>`) : ''}<span class="src">${pl && pl.area ? pl.area + ' sq yd' : ''}${b ? ' · booking Sr. ' + b.sr : ''}</span></h2>
     ${hold ? `<div class="acts"><span>This plot is on hold since ${fd(b.holdDate)}.${dpEntries(b).length ? ' DP paid: ' + inr(dpTotal(b)) + '.' : ''}</span><button class="btn primary small" data-flow="book" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Booked</button>${canLapse(c, b) ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapsed</button>` : ''}</div>` : ''}
