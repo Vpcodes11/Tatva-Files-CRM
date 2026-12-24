@@ -101,7 +101,7 @@ with sync_playwright() as p:
     # "How this folder was put together": no longer a card on the side, a closed line at the bottom
     go(h)
     ok(not q("[...document.querySelectorAll('.card h2')].some(x => x.textContent.includes('How this folder'))"), '"How this folder was put together" is no longer a card')
-    ok(q("(() => { const d = document.querySelector('details.srcinfo'); return !!d && !d.open && !d.nextElementSibling; })()"), 'it is a closed line at the bottom of the folder, under Payments')
+    ok(q("(() => { const d = document.querySelector('details.srcinfo'); return !!d && !d.open && [...d.parentNode.children].slice([...d.parentNode.children].indexOf(d) + 1).every(x => x.matches('details.srcinfo')); })()"), 'it is a closed line at the bottom of the folder, under Payments (only other closed lines after it)')
     a.click('details.srcinfo summary'); a.wait_for_timeout(150)
     ok(a.is_visible('details.srcinfo > div') and 'Added in CRM' in q("document.querySelector('details.srcinfo').innerText"), 'click opens it and shows where the folder came from')
     # no side column anywhere (owner: it had nothing useful); the folder's site visit is in the header line and the Remarks table

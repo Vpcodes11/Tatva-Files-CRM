@@ -174,7 +174,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .emptyadd>div{flex:1 1 200px;min-width:0}.emptyadd b{display:block;font-size:13.5px}.emptyadd small{color:var(--ink3);font-size:12px}
 .ea-i{width:36px;height:36px;border-radius:10px;background:var(--accent-bg);color:var(--accent);display:grid;place-items:center;flex:none}.ea-i .ico{width:18px;height:18px}
 .docsince{display:block;font-size:12px;font-weight:500;color:var(--ink3);margin-top:2px}
-.dochist{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:-4px 0 14px;font-size:12.5px}
+.dochist{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:8px 0 4px;font-size:12.5px}
 .dochist>small{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);margin-right:4px}
 .dh-s{display:inline-flex;gap:6px;align-items:baseline;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink3)}
 .dh-s b{color:var(--ink2);font-weight:600}.dh-s.last{background:var(--accent-bg);border-color:var(--accent)}.dh-s.last b{color:var(--accent)}
@@ -1863,7 +1863,6 @@ V.client = id => {
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
   <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
   <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}${docSince(c) ? `<span class="docsince">since ${fd(docSince(c))}</span>` : ''}</div></div></div>
-  ${docHistory(c).length ? `<div class="dochist"><small>Document status history</small>${docHistory(c).map(([st, d], i, a) => `<span class="dh-s${i === a.length - 1 ? ' last' : ''}"><b>${esc(st)}</b>${fd(d)}</span>`).join('<i>›</i>')}</div>` : ''}
   ${sel !== 'all' && pays.some(p => (p.plots || []).filter(x => mine.has(x)).length > 1 && p.plots.includes(sel)) ? `<div class="note">A payment written for more than one plot is split equally between those plots here.</div>` : ''}
   ${ret.length ? `<div class="note">${ret.length} returned cheque${ret.length > 1 ? 's' : ''} (${inr(ret.reduce((a, p) => a + (p.amount || 0), 0))}) not counted in Paid till now.</div>` : ''}
   ${(() => { // "How this folder was put together" is background info: a closed line at the bottom, opened with a click
@@ -1889,7 +1888,7 @@ V.client = id => {
       : '<p class="muted" style="margin:0 0 6px">No remarks yet. After each payment call, add what the client said.</p>';
     const fuVisit = [...fvs].sort(byVisitDate).pop();
     const remarksBlock = `<div class="row" style="justify-content:space-between;align-items:center;margin:6px 0 8px"><h2 style="font-size:15px;margin:0">Remarks</h2><div class="row" style="gap:8px">${fuVisit ? `<button class="btn small" type="button" data-fu="${esc(fuVisit.id)}" title="Add a follow-up to the site visit">+ Add follow-up</button>` : ''}<button class="btn small" data-note="${esc(id)}">+ Add remark</button></div></div>${notesT}`;
-    const main = `${shownPlots.map(plotCard).join('')}<div class="row" style="justify-content:space-between;align-items:center;margin:14px 0 8px"><h2 style="font-size:15px;margin:0">Payments${sel !== 'all' ? ' for plot ' + esc(sel) : ''}</h2><button class="btn primary small" data-flow="pay" data-cid="${esc(id)}">+ Add payment</button></div>${payT}<div style="margin-top:18px">${remarksBlock}</div>${src}`; // Remarks at the bottom (owner, Dec 2026): the latest remark is what counts, and it shows on the Site visits / Clients lists
+    const main = `${shownPlots.map(plotCard).join('')}<div class="row" style="justify-content:space-between;align-items:center;margin:14px 0 8px"><h2 style="font-size:15px;margin:0">Payments${sel !== 'all' ? ' for plot ' + esc(sel) : ''}</h2><button class="btn primary small" data-flow="pay" data-cid="${esc(id)}">+ Add payment</button></div>${payT}<div style="margin-top:18px">${remarksBlock}</div>${src}${docHistory(c).length ? `<details class="srcinfo dochist-d"><summary>Document status history <span class="muted">(${docHistory(c).length} stage${docHistory(c).length > 1 ? 's' : ''})</span></summary><div class="dochist">${docHistory(c).map(([st, d], i, a) => `<span class="dh-s${i === a.length - 1 ? ' last' : ''}"><b>${esc(st)}</b>${fd(d)}</span>`).join('<i>›</i>')}</div></details>` : ''}`; // owner, Dec 2026: the stage history is kept, but not on the main screen — a closed line at the bottom // Remarks at the bottom (owner, Dec 2026): the latest remark is what counts, and it shows on the Site visits / Clients lists
     return `<div>${main}</div>`; })()}`;
 };
 
