@@ -28,9 +28,9 @@ with sync_playwright() as p:
     ok('10/01/27' in txt and '₹6,00,000' in txt and '12 months' in txt and '₹50,000' in txt and 'Open MOU sheet' in txt, 'with a sheet: start date, amount, tenure, EMI, next due and Open MOU sheet come from the sheet')
     tops = q("['MOU', 'MOU date', 'MOU plan'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
     ok(len(set(tops)) == 1, 'MOU · MOU date · MOU plan on one line')
-    w2 = q("['Next due', 'MOU sheet'].map(t => Math.round([...document.querySelectorAll('.moub .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().width))")
-    w3 = q("Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === 'MOU date').getBoundingClientRect().width)")
-    ok(w2[0] == w2[1] and w2[0] > w3 * 1.3, 'Next due and MOU sheet share the last row as two wider halves (%s vs %s)' % (w2, w3))
+    box = lambda t: q("(() => { const r = [...document.querySelectorAll('.moub .kv')].find(k => k.querySelector('small').textContent === '" + t + "').getBoundingClientRect(); return [r.left, r.right, r.top].map(Math.round); })()")
+    nd, sh, emi, got, rem = [box(t) for t in ('Next due', 'MOU sheet', 'Monthly EMI', 'Received till now', 'Remaining')]
+    ok(nd[2] == sh[2] and nd[:2] == emi[:2] and sh[0] == got[0] and sh[1] == rem[1], 'last row lines up with the 3 columns above: Next due under column 1, MOU sheet from column 2 to the right edge (%s %s)' % (nd, sh))
     ok(not q("[...document.querySelectorAll('.moub > .mou-sep')].some(s => s.getBoundingClientRect().top < [...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === 'Monthly EMI').getBoundingClientRect().top)"), 'no dividing line under the MOU / MOU date / MOU plan row')
     # month 1 paid with a bigger amount, then Edit plan: the other months must make up the rest exactly
     go(f'#/mou/{mid}'); a.click(f'[data-mourow="{mid}|1"]'); a.wait_for_timeout(400)
