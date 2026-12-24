@@ -12,8 +12,11 @@ with sync_playwright() as p:
     def go(h): q(f"location.hash='{h}'"); a.wait_for_timeout(400)
     shown = lambda: q("[...document.querySelectorAll('.moub > .kv, .moub > .dvrow > .kv')].filter(k => k.offsetParent).map(k => k.querySelector('small').textContent)")
     off = lambda: q("[...document.querySelectorAll('.moub > .kv.off, .moub > .dvrow > .kv.off')].map(k => k.querySelector('small').textContent)")
-    ALL = ['MOU', 'Payment plan', 'MOU number', 'MOU date', 'MOU received till now', 'MOU remaining amount', 'MOU tenure', 'MOU EMI', 'Date of dastavej', 'Actual Dastavej Date', 'Dastavej delivery date', 'Name on dastavej']
-    DET = ALL[1:8]
+    # owner, Dec 2026: 3 × 4 — MOU · MOU date · MOU plan / MOU start date · MOU amount · MOU tenure /
+    # Monthly EMI · Received till now · Remaining / Next due · MOU sheet — then the dastavej row
+    ALL = ['MOU', 'MOU date', 'MOU plan', 'MOU start date', 'MOU amount', 'MOU tenure', 'Monthly EMI', 'Received till now', 'Remaining', 'Next due', 'MOU sheet', 'Date of dastavej', 'Actual Dastavej Date', 'Dastavej delivery date', 'Name on dastavej']
+    DET = ['MOU date', 'MOU plan', 'MOU start date', 'MOU amount', 'MOU tenure', 'Monthly EMI', 'Received till now', 'Remaining', 'Next due']
+    PEN = ['MOU plan', 'MOU number', 'MOU date', 'MOU start date', 'MOU amount', 'MOU tenure', 'Monthly EMI', 'Received till now', 'Remaining']
 
     # old sheet bookings that mention the MOU were marked Opted once
     ok(q("D.bookings.filter(b => /mou/i.test(b.mou || '')).every(b => b.mouOpted === 'Opted')") and q("D.bookings.filter(b => b.mouOpted === 'Opted').length") > 0, 'old bookings with an MOU are marked Opted')
@@ -31,33 +34,33 @@ with sync_playwright() as p:
     lab = lambda t: f"[...document.querySelectorAll('.dlg label')].find(l => l.childNodes[0].textContent.trim() === '{t}')"
     vis = lambda t: q(f"(l => !!l && l.style.display !== 'none')({lab(t)})")
     en = lambda t: q(f"(l => !!l && !l.querySelector('select, input').disabled)({lab(t)})")
-    ok(vis('MOU number') and not en('MOU number') and not en('Payment plan') and not vis('MOU'), 'pencil: MOU boxes shown but locked while the switch is off; the switch is not in the form')
+    ok(vis('MOU number') and not en('MOU number') and not en('MOU plan') and not vis('MOU'), 'pencil: MOU boxes shown but locked while the switch is off; the switch is not in the form')
     a.click('[data-dlgclose] >> nth=0'); a.wait_for_timeout(200)
     # one click on the switch saves it, no dialog
     a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200)
     ok(q("!document.querySelector('#dlg .dlg')") and q(f"bookingById['{bid}'].mouOpted") == 'Opted' and q("!!document.querySelector('.moub [data-mouopt].on')") and off() == [], 'clicking the switch turns MOU on straight away (no dialog), boxes no longer greyed')
     a.click('.moub >> xpath=preceding-sibling::div[contains(@class,"psub")][1] >> .pen'); a.wait_for_timeout(300)
     sel = lambda t: q(f"{lab(t)}.querySelector('select, input').id")
-    ok(all(en(t) for t in DET), 'with the switch on, the pencil can edit Payment plan and the six MOU boxes')
-    ok(q(f"[...{lab('Payment plan')}.querySelectorAll('option')].map(o => o.textContent).slice(1)") == ['Fixed payment', 'Variable payment'], 'Payment plan choices: Fixed payment / Variable payment')
-    a.select_option('#' + sel('Payment plan'), 'Fixed payment')
-    for t, v in [('MOU number', 'MOU-0142'), ('MOU date', '2026-11-27'), ('MOU received till now', '300000'), ('MOU remaining amount', '851000'), ('MOU tenure', '12 months'), ('MOU EMI', '70917')]:
+    ok(all(en(t) for t in PEN), 'with the switch on, the pencil can edit MOU plan, MOU number and every MOU box')
+    ok(q(f"[...{lab('MOU plan')}.querySelectorAll('option')].map(o => o.textContent).slice(1)") == ['Fixed payment', 'Variable payment'], 'MOU plan choices: Fixed payment / Variable payment')
+    a.select_option('#' + sel('MOU plan'), 'Fixed payment')
+    for t, v in [('MOU number', 'MOU-0142'), ('MOU date', '2026-11-27'), ('MOU start date', '2026-12-10'), ('MOU amount', '1151000'), ('Received till now', '300000'), ('Remaining', '851000'), ('MOU tenure', '12 months'), ('Monthly EMI', '70917')]:
         a.fill('#' + sel(t), v)
     a.click('[data-dlgok]'); a.wait_for_timeout(1500)
     a.reload(); a.wait_for_selector('#nav a'); go(f'#/client/{cid}')
-    ok(shown() == ALL and off() == [], 'Opted: MOU + Payment plan, then 6 MOU boxes, then the dastavej row, none greyed (%s)' % shown())
-    bk = q(f"(b => [b.mouOpted, b.mouPlan, b.mouNo, b.mouDate, b.mouReceived, b.mouRemaining, b.mouTenure, b.mouEmi])(bookingById['{bid}'])")
-    ok(bk == ['Opted', 'Fixed payment', 'MOU-0142', '2026-11-27', 300000, 851000, '12 months', 70917], 'all MOU values saved (after reload): %s' % bk)
+    ok(shown() == ALL and off() == [], 'Opted: the 3 × 4 MOU grid, then the dastavej row, none greyed (%s)' % shown())
+    bk = q(f"(b => [b.mouOpted, b.mouPlan, b.mouNo, b.mouDate, b.mouStart, b.mouAmount, b.mouReceived, b.mouRemaining, b.mouTenure, b.mouEmi])(bookingById['{bid}'])")
+    ok(bk == ['Opted', 'Fixed payment', 'MOU-0142', '2026-11-27', '2026-12-10', 1151000, 300000, 851000, '12 months', 70917], 'all MOU values saved (after reload): %s' % bk)
     t = q("document.querySelector('.moub').innerText")
-    ok('₹3,00,000' in t and '₹8,51,000' in t and '₹70,917' in t and 'Fixed payment' in t, 'money shown as ₹ amounts')
+    ok('₹3,00,000' in t and '₹8,51,000' in t and '₹70,917' in t and '₹11,51,000' in t and '10/12/26' in t and 'Fixed payment' in t, 'money shown as ₹ amounts, start date as dd/mm/yy')
     ok(q(f"clientPaid(clientById['{cid}'])") == paid0, 'MOU money is separate: Paid till now unchanged')
     # 3 boxes per row: MOU number / MOU date / received on one row
-    tops = q("['MOU number', 'MOU date', 'MOU received till now', 'MOU remaining amount'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
-    ok(tops[0] == tops[1] == tops[2] and tops[3] > tops[0], 'six MOU boxes in rows of three (%s)' % tops)
+    tops = q("['MOU start date', 'MOU amount', 'MOU tenure', 'Monthly EMI'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
+    ok(tops[0] == tops[1] == tops[2] and tops[3] > tops[0], 'MOU boxes in rows of three (%s)' % tops)
     # phones and tablets keep the rows of three, nothing spills off the screen
     for w in [390, 768]:
         a.set_viewport_size({'width': w, 'height': 900}); a.wait_for_timeout(300)
-        t3 = q("['MOU number', 'MOU date', 'MOU received till now'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
+        t3 = q("['Monthly EMI', 'Received till now', 'Remaining'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
         ok(len(set(t3)) == 1 and q("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), f'{w}px screen: MOU boxes still in rows of three, page fits ({t3})')
     a.set_viewport_size({'width': 1440, 'height': 900}); a.wait_for_timeout(300)
     # MOU done (Opted with a date) -> the plot can no longer be lapsed (screen and server)
@@ -70,7 +73,7 @@ with sync_playwright() as p:
     a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200)
     ok(q(f"bookingById['{bid}'].mouOpted") == 'Not opted', 'clicking the switch again turns MOU off')
     a.reload(); a.wait_for_selector('#nav a'); go(f'#/client/{cid}')
-    ok(off() == DET and 'Not opted' in q("document.querySelector('.moub').innerText") and 'MOU-0142' in q("document.querySelector('.moub').innerText"), 'Not opted: MOU details still shown (kept), greyed out')
+    ok(off() == DET and 'Not opted' in q("document.querySelector('.moub').innerText") and '₹70,917' in q("document.querySelector('.moub').innerText") and q(f"bookingById['{bid}'].mouNo") == 'MOU-0142', 'Not opted: MOU details still shown (kept), greyed out')
     ok(q(f"canLapse(clientById['{cid}'], bookingById['{bid}'])"), 'Not opted: the plot can be lapsed again')
 
     # empty dastavej details added in the CRM don't count as a done dastavej; a date does
