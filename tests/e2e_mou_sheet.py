@@ -72,7 +72,7 @@ with sync_playwright() as p:
     # owner, Dec 2026: Final amount (as agreed; Price per sq yd from it) and Total after MOU (+ increments) side by side
     st = q("Object.fromEntries([...document.querySelectorAll('#view .stats .stat')].map(x => [x.querySelector('small').innerText.trim(), x.querySelector('div').innerText.trim()]))")
     base = q(f"plotFinalBase(clientById['{info['cid']}'], '{info['plot']}')"); area = q(f"D.plots['{info['plot']}'].area")
-    ok(st.get('Final amount', '').startswith(q(f"inr({base})")) and q(f"inr({base} + 25000)") in st.get('Total after MOU', '') and '+ ₹25,000 MOU increment' in st.get('Total after MOU', ''),
+    ok(st.get('Final amount', '').startswith(q(f"inr({base})")) and q(f"inr({base} + 25000)") in st.get('Total after MOU', '') and '+ ₹25,000 increase by admin' in st.get('Total after MOU', ''),
        'folder blocks: Final amount %s (as agreed) and Total after MOU %s' % (st.get('Final amount'), st.get('Total after MOU')))
     ok(st.get('Price per sq yd', '').startswith(q(f"inr(Math.round({base} / {area}))")), 'Price per sq yd comes from the Final amount, not the total after MOU (%s)' % st.get('Price per sq yd'))
     rem = q(f"inr({base} + 25000 - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")

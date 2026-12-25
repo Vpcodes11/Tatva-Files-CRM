@@ -1830,7 +1830,7 @@ V.client = id => {
         cell('MOU', `<button type="button" class="tgl${mOn ? ' on' : ''}" data-mouopt="${esc(b.id)}" title="${mOn ? 'MOU opted · click to turn off' : 'Click to turn MOU on'}"><i></i>${mOn ? 'Opted' : 'Not opted'}</button>` + (mOn ? '' : '<div class="muted" style="font-size:12px;margin-top:3px">Turn on to fill in the MOU details</div>')),
         cell('MOU date', ed('bookings', b, 'mouDate', 'date'), !mOn),
         cell('MOU plan', ed('bookings', b, 'mouPlan', 'select', 'mouPlan') + `<span hidden data-own-label>${ed('bookings', b, 'mouNo')}</span>`, !mOn), // MOU number stays editable in the pencil
-        ...(ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increments ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
+        ...(ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increase by admin ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
             cell('Monthly EMI', inr(ms.monthly)), cell('Received till now', `<b style="color:var(--sold)">${inr(mk.got)}</b>`), cell('Remaining', `<b${mk.remaining > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, mk.remaining))}</b>`)]
           : [cell('MOU start date', ed('bookings', b, 'mouStart', 'date'), !mOn), cell('MOU amount', ed('bookings', b, 'mouAmount', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn),
             cell('Monthly EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn), cell('Received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn), cell('Remaining', ed('bookings', b, 'mouRemaining', 'money'), !mOn)]),
@@ -1868,7 +1868,7 @@ V.client = id => {
   <div class="stat"><small>Price per sq yd</small><div>${perYd != null ? inr(perYd) + perYdNote : '—'}</div></div>
   <div class="stat"><small>Final amount</small><div>${(() => { const fb = sel !== 'all' ? finalBk(sel) : plots.length === 1 ? finalBk(plots[0]) : null;
     return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.base)) : inr(H.base); })()}</div></div>
-  ${onMou ? `<div class="stat"><small>Total after MOU</small><div>${H.final != null ? inr(H.final) : '—'}${H.inc ? `<span class="muted" style="font-size:12px;display:block;font-weight:400">+ ${inr(H.inc)} MOU increment</span>` : ''}</div></div>` : ''}
+  ${onMou ? `<div class="stat"><small>Total after MOU</small><div>${H.final != null ? inr(H.final) : '—'}${H.inc ? `<span class="muted" style="font-size:12px;display:block;font-weight:400">+ ${inr(H.inc)} increase by admin</span>` : ''}</div></div>` : ''}
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
   <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
   <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}${docSince(c) ? `<span class="docsince">since ${fd(docSince(c))}</span>` : ''}</div></div></div>
@@ -1981,30 +1981,34 @@ V.mou = id => {
   colDefs.push({k: 'act', label: '', nofilter: true, get: () => null, cell: r => `<button class="btn small" type="button" data-mourow="${esc(m.id)}|${r.n}" style="white-space:nowrap">${r.entered ? 'Edit' : r.status === 'Paid' ? '+ Payment' : 'Enter payment'}</button>`});
   const t = tbl('mou-' + m.id, colDefs, k.rows, {noun: 'months', title: 'MOU ' + (c ? c.name : '') + ' plot ' + m.plot, totals: cols.includes('recAmt') ? ['recAmt'] : []});
   const incT = (m.incs || []).length ? tbl('mouinc-' + m.id, [
-    {k: 'date', label: 'Date', type: 'date', get: x => x.date}, {k: 'amount', label: 'Increment', type: 'money', get: x => +x.amount || 0},
-    {k: 'reason', label: 'Reason', nofilter: true, get: x => x.reason || null}, {k: 'by', label: 'Added by', get: x => x.by || null}],
-    m.incs.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), {noun: 'increments', totals: ['amount']}).html : '<p class="muted" style="margin:0">No increments.</p>';
+    {k: 'date', label: 'Date', type: 'date', get: x => x.date}, {k: 'amount', label: 'Increase', type: 'money', get: x => +x.amount || 0},
+    {k: 'reason', label: 'Reason', nofilter: true, get: x => x.reason || null}, {k: 'by', label: 'Entered by', get: x => x.by || null},
+    {k: 'act', label: '', nofilter: true, get: () => null, cell: x => x.id ? `<button class="btn small" type="button" data-mouincdel="${esc(m.id)}|${esc(x.id)}">Remove</button>` : ''}],
+    m.incs.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), {noun: 'increases', totals: ['amount']}).html : '<p class="muted" style="margin:0">No increase. The CRM never adds one by itself — the office enters it here after agreeing it with the client.</p>';
   const mismatch = Math.round(k.planned) !== Math.round(k.total);
   const stat = (l, v, extra = '') => `<div class="stat"><small>${l}</small><div${extra}>${v}</div></div>`;
   return crumbs([['Files'], ['Clients', '#/clients'], [c ? c.name : 'Client', c ? '#/client/' + c.id : null], ['MOU sheet']]) +
     `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>MOU sheet · Plot ${esc(m.plot)}</h1>
     <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b>${inr(m.amount)}</b></div><div class="mi"><small>Monthly instalment</small><b>${inr(m.monthly)}</b></div><div class="mi"><small>Months</small><b>${k.months}</b></div><div class="mi"><small>First due</small><b>${fd((m.plan[0] || {}).due)}</b></div></div></div>
-    <div class="row" style="gap:8px"><button class="btn" type="button" data-moucols="${esc(m.id)}">Columns</button><button class="btn" type="button" data-mouinc="${esc(m.id)}">+ Increment</button><button class="btn" type="button" data-mouaddm="${esc(m.id)}">+ Add month</button><button class="btn" type="button" data-mouplan="${esc(m.id)}">Edit plan</button>${k.next ? `<button class="btn primary" type="button" data-mourow="${esc(m.id)}|${k.next.n}">+ Enter payment</button>` : ''}</div></div>
-    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increments', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${k.ahead ? stat('Paid ahead', inr(k.ahead)) : ''}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
-    ${mismatch ? `<div class="note">The months add up to ${inr(k.planned)}, but the MOU total is ${inr(k.total)}${k.incTotal ? ' (with increments)' : ''}. Add a month or change a month's amount so they match.</div>` : ''}
+    <div class="row" style="gap:8px"><button class="btn" type="button" data-moucols="${esc(m.id)}">Columns</button><button class="btn" type="button" data-mouinc="${esc(m.id)}">+ Increase</button><button class="btn" type="button" data-mouaddm="${esc(m.id)}">+ Add month</button><button class="btn" type="button" data-mouplan="${esc(m.id)}">Edit plan</button>${k.next ? `<button class="btn primary" type="button" data-mourow="${esc(m.id)}|${k.next.n}">+ Enter payment</button>` : ''}</div></div>
+    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increase (by admin)', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${k.ahead ? stat('Paid ahead', inr(k.ahead)) : ''}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
+    ${mismatch ? `<div class="note">The months add up to ${inr(k.planned)}, but the MOU total is ${inr(k.total)}${k.incTotal ? ' (with the increase)' : ''}. Add a month or change a month's amount so they match.</div>` : ''}
     ${t.html}
-    <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">Price increments</h2><button class="btn small" type="button" data-mouinc="${esc(m.id)}">+ Increment</button></div>${incT}`;
+    <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">MOU increase <span class="muted" style="font-weight:400">· entered by the office, never automatic</span></h2><button class="btn small" type="button" data-mouinc="${esc(m.id)}">+ Increase</button></div>${incT}`;
 };
 
 // MOU dues: every sheet, who is overdue or due soon — #/mous
 V.mous = () => {
   const in7 = (() => { const t = new Date(); t.setDate(t.getDate() + 7); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
   const all = D.mou.map(m => ({m, c: mouClient(m), k: mouCalc(m)}));
-  const f = mouView.f, list = all.filter(x => f === 'overdue' ? x.k.overdue.n : f === 'week' ? x.k.next && x.k.next.due && x.k.next.due <= in7 : true)
+  const f = mouView.f, list = all.filter(x => f === 'overdue' ? x.k.overdue.n : f === 'week' ? x.k.next && x.k.next.due && x.k.next.due <= in7 : f === 'done' ? !x.k.next : true)
     .sort((a, b) => (b.k.overdue.n - a.k.overdue.n) || String((a.k.next || {}).due || '9').localeCompare(String((b.k.next || {}).due || '9')));
   const t = tbl('mous', [
     {k: 'client', label: 'Client', get: x => x.c ? x.c.name : null, cell: x => `<b>${esc(x.c ? x.c.name : '—')}</b>`},
     {k: 'plot', label: 'Plot', get: x => x.m.plot},
+    {k: 'status', label: 'Status', order: ['Overdue', 'Due', 'Paid ahead', 'Fully paid'], get: x => mouSheetStatus(x.k), cell: x => { const st = mouSheetStatus(x.k); return `<span class="badge ${st === 'Overdue' ? 'b-lapsed' : st === 'Due' ? 'b-hold' : 'b-sold'}">${st}</span>`; }},
+    {k: 'amt', label: 'MOU amount', type: 'money', get: x => Math.round(+x.m.amount || 0)},
+    {k: 'inc', label: 'Increase (admin)', type: 'money', get: x => x.k.incTotal || null},
     {k: 'total', label: 'MOU total', type: 'money', get: x => x.k.total},
     {k: 'got', label: 'Received', type: 'money', get: x => x.k.got},
     {k: 'rem', label: 'Remaining', type: 'money', get: x => Math.max(0, x.k.remaining)},
@@ -2012,12 +2016,17 @@ V.mous = () => {
     {k: 'next', label: 'Next due', type: 'date', get: x => x.k.next ? x.k.next.due : null},
     {k: 'nextAmt', label: 'Next amount', type: 'money', get: x => x.k.next ? x.k.next.amount : null},
     {k: 'od', label: 'Overdue', type: 'money', get: x => x.k.overdue.amount || null, cell: x => x.k.overdue.n ? `<b style="color:var(--lapsed)">${inr(x.k.overdue.amount)}</b> <span class="muted">${x.k.overdue.n} month${x.k.overdue.n > 1 ? 's' : ''}</span>` : '<span class="muted">—</span>'}
-  ], list, {rowGo: x => '#/mou/' + x.m.id, noun: 'MOU sheets', title: 'MOU dues', totals: ['total', 'got', 'rem', 'od']});
+  ], list, {rowGo: x => '#/mou/' + x.m.id, noun: 'MOU sheets', title: 'MOU dues', totals: ['amt', 'inc', 'total', 'got', 'rem', 'od']});
+  // booked plots with the MOU switched on but no sheet yet: the MOU folder is only complete once each has its sheet
+  const noSheet = D.bookings.filter(b => isConvertedBooking(b) && b.mouOpted === 'Opted' && !mouOfBooking(b.id) && D.clients.some(c => c.bookings.includes(b.id) && plotOwner[b.plot] === c.id));
+  const missing = noSheet.length ? `<div class="note" style="margin-top:14px"><b>MOU switched on, no sheet yet (${noSheet.length}):</b> ${noSheet.map(b => { const c = D.clients.find(x => x.bookings.includes(b.id)); return `<span style="white-space:nowrap"><a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)} · plot ${esc(b.plot)}</a> <button class="btn small" type="button" data-moucreate="${esc(b.id)}">+ Create MOU sheet</button></span>`; }).join(' ')}</div>` : '';
   const chip = (k, l, n) => `<span class="chip${f === k ? ' on' : ''}" data-mouf="${k}">${l}${n != null ? ` <b>${n}</b>` : ''}</span>`;
   return crumbs([['Files'], ['MOU']]) + `<h1>MOU</h1><p class="sub">Every MOU sheet: who has paid, who is due this week, who is overdue. Open a row for the full month-by-month sheet. Create a sheet from the client folder (MOU switch on → "+ Create MOU sheet").</p>
-    <div class="row" style="gap:6px;margin:0 0 12px">${chip('all', 'All', all.length)}${chip('overdue', 'Overdue', all.filter(x => x.k.overdue.n).length)}${chip('week', 'Due in 7 days', all.filter(x => x.k.next && x.k.next.due && x.k.next.due <= in7).length)}</div>${t.html}`;
+    <div class="row" style="gap:6px;margin:0 0 12px">${chip('all', 'All', all.length)}${chip('overdue', 'Overdue', all.filter(x => x.k.overdue.n).length)}${chip('week', 'Due in 7 days', all.filter(x => x.k.next && x.k.next.due && x.k.next.due <= in7).length)}${chip('done', 'Fully paid', all.filter(x => !x.k.next).length)}</div>${t.html}${missing}
+    <p class="muted" style="font-size:13px;margin-top:10px">An MOU increase is never added by the CRM — the office enters it on the client's sheet ("+ Increase") after agreeing it with the client.</p>`;
 };
 const mouView = {f: 'all'};
+const mouSheetStatus = k => k.overdue.n ? 'Overdue' : k.next ? 'Due' : k.ahead ? 'Paid ahead' : 'Fully paid';
 
 // create the plan (from the client folder's MOU block)
 function mouCreateDlg(bid) {
@@ -2090,17 +2099,25 @@ function mouRowDlg(mid, n) {
 }
 function mouIncDlg(mid) {
   const m = IDX.mou[mid]; if (!m) return; const c = mouClient(m);
-  openDlg('Price increment', (c ? esc(c.name) + ' · ' : '') + 'MOU plot ' + esc(m.plot), `
-    <p class="muted" style="margin:0">An extra amount added to this client's MOU (decided by the office, e.g. for more time). It raises the Outstanding from its date on and is added to the plot's Final amount. Add months or change month amounts on the sheet if the instalments change too.</p>
-    <div class="g2"><label class="hero">Increment amount *<input id="mi_amt" ${AMT_ATTR}></label><label>Date *<input id="mi_date" type="date" value="${todayISO()}"></label></div>
-    <label>Reason *<input id="mi_why" placeholder="e.g. 3-month extension"></label>`, 'Add increment', () => {
+  openDlg('MOU increase', (c ? esc(c.name) + ' · ' : '') + 'MOU plot ' + esc(m.plot), `
+    <p class="muted" style="margin:0">The CRM never adds an increase by itself. Enter it only when the office has agreed it with the client (offline). It raises the Outstanding from its date and the client's <b>Total after MOU</b>; the Final amount and Price per sq yd stay as agreed. Add a month or change month amounts on the sheet if the instalments change too.</p>
+    <div class="g2"><label class="hero">Increase amount *<input id="mi_amt" ${AMT_ATTR}></label><label>Date *<input id="mi_date" type="date" value="${todayISO()}"></label></div>
+    <label>Reason *<input id="mi_why" placeholder="e.g. 3-month extension agreed with the client"></label>`, 'Add increase', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
       if (!datesOk()) return err('The date does not exist.');
       const amt = Math.round(+$('#mi_amt').value), date = $('#mi_date').value, why = $('#mi_why').value.trim();
-      if (!(amt > 0)) return err('Enter the increment amount.'); if (!date) return err('Enter the date.'); if (!why) return err('Write the reason.');
+      if (!(amt > 0)) return err('Enter the increase amount.'); if (!date) return err('Enter the date.'); if (!why) return err('Write the reason.');
       const s = snap(); m.incs = [...(m.incs || []), {id: 'I' + stamp(), date, amount: amt, reason: why, by: ME.name, at: new Date().toISOString()}];
-      closeDlg(); commit(s, [{type: 'add', what: 'MOU increment', label: `plot ${m.plot} · ${inr(amt)} · ${why}`, cid: m.cid}], 'Increment added');
+      closeDlg(); commit(s, [{type: 'add', what: 'MOU increase', label: `plot ${m.plot} · ${inr(amt)} · ${why}`, cid: m.cid}], 'Increase added');
     });
+}
+// remove an increase typed by mistake (Admin / Super admin; logged)
+function mouIncDelDlg(mid, iid) {
+  const m = IDX.mou[mid]; if (!m) return; const x = (m.incs || []).find(i => i.id === iid); if (!x) return;
+  openDlg('Remove this increase?', `${inr(x.amount)} · ${fd(x.date)}${x.reason ? ' · ' + esc(x.reason) : ''}`, `<p style="margin:0">The client's Total after MOU and the Outstanding go back down by ${inr(x.amount)}.</p>`, 'Remove increase', () => {
+    const s = snap(); m.incs = (m.incs || []).filter(i => i.id !== iid);
+    closeDlg(); commit(s, [{type: 'add', what: 'MOU increase removed', label: `plot ${m.plot} · ${inr(x.amount)}`, cid: m.cid}], 'Increase removed');
+  });
 }
 function mouAddMonth(mid) {
   const m = IDX.mou[mid]; if (!m) return; const k = mouCalc(m); const lastDue = (m.plan[m.plan.length - 1] || {}).due || todayISO();
@@ -3071,7 +3088,7 @@ function problems() {
 // Taking a hold from a site visit stays. (The server refuses these changes too.)
 function agentViewOnly(page) {
   const view = $('#view');
-  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-anjdp], [data-anjedit], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save], [data-moucreate], [data-mourow], [data-mouinc], [data-mouaddm], [data-mouplan], [data-moucols]').forEach(el => el.remove());
+  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-anjdp], [data-anjedit], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save], [data-moucreate], [data-mourow], [data-mouinc], [data-mouincdel], [data-mouaddm], [data-mouplan], [data-moucols]').forEach(el => el.remove());
   if (page === 'client') view.querySelectorAll('[data-fu]').forEach(el => el.remove());
   if (page !== 'visits' && page !== 'visit' && page) view.querySelectorAll('.ed').forEach(el => el.classList.remove('ed')); // e.g. visit remarks inside a folder: view only there
   view.querySelectorAll('[data-flow=hold][data-vid]').forEach(el => { const v = IDX.visits[el.dataset.vid]; if (v && v.client) el.remove(); }); // a visit already in a folder: the admin adds the hold
@@ -3124,10 +3141,10 @@ document.addEventListener('click', e => {
   const ph = t.closest('[data-phase]'); if (ph) { const k = ph.dataset.phase, o = k === 'after' ? 'before' : 'after'; plotView[k] = !plotView[k]; if (!plotView[k] && !plotView[o]) plotView[o] = true; render(); return; }
   const rf = t.closest('[data-refund]'); if (rf) { toggleRefund(rf.dataset.refund); return; }
   const mt = t.closest('[data-mouopt]'); if (mt) { toggleMou(mt.dataset.mouopt); return; }
-  const mo = t.closest('[data-moucreate],[data-mourow],[data-mouinc],[data-mouaddm],[data-mouplan],[data-moucols],[data-mouf]');
+  const mo = t.closest('[data-moucreate],[data-mourow],[data-mouinc],[data-mouincdel],[data-mouaddm],[data-mouplan],[data-moucols],[data-mouf]');
   if (mo) { e.preventDefault(); const d = mo.dataset;
     if (d.moucreate) mouCreateDlg(d.moucreate); else if (d.mourow) { const [mid, n] = d.mourow.split('|'); mouRowDlg(mid, +n); }
-    else if (d.mouinc) mouIncDlg(d.mouinc); else if (d.mouaddm) mouAddMonth(d.mouaddm); else if (d.mouplan) mouPlanDlg(d.mouplan); else if (d.moucols) mouColsDlg(d.moucols);
+    else if (d.mouinc) mouIncDlg(d.mouinc); else if (d.mouincdel) { const [mid, iid] = d.mouincdel.split('|'); mouIncDelDlg(mid, iid); } else if (d.mouaddm) mouAddMonth(d.mouaddm); else if (d.mouplan) mouPlanDlg(d.mouplan); else if (d.moucols) mouColsDlg(d.moucols);
     else if (d.mouf) { mouView.f = d.mouf; render(); } return; }
   const cs = t.closest('[data-csel]'); if (cs) { clientSel[cs.dataset.cid] = cs.dataset.csel; render(); return; }
   const pv = t.closest('[data-pv]'); if (pv) { plotView.mode = pv.dataset.pv; render(); return; }
