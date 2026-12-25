@@ -69,6 +69,14 @@ with sync_playwright() as p:
     t = pg.inner_text('#view')
     ok('₹66,668' in t and '₹5,58,332' in t and 'Next due ₹16,667 on 10/12/26' in t.replace('\n', ' ') and 'Open MOU sheet' in t, 'client folder MOU block: received ₹66,668, remaining ₹5,58,332, next due ₹16,667 on 10/12/26, Open MOU sheet')
     ok(q("[...document.querySelectorAll('#view .tablecard')].some(t => /MOU instalment 4/.test(t.innerText))"), "the MOU instalments are in the folder's Payments")
+    # owner, Dec 2026: Final amount (as agreed; Price per sq yd from it) and Total after MOU (+ increments) side by side
+    st = q("Object.fromEntries([...document.querySelectorAll('#view .stats .stat')].map(x => [x.querySelector('small').innerText.trim(), x.querySelector('div').innerText.trim()]))")
+    base = q(f"plotFinalBase(clientById['{info['cid']}'], '{info['plot']}')"); area = q(f"D.plots['{info['plot']}'].area")
+    ok(st.get('Final amount', '').startswith(q(f"inr({base})")) and q(f"inr({base} + 25000)") in st.get('Total after MOU', '') and '+ ₹25,000 MOU increment' in st.get('Total after MOU', ''),
+       'folder blocks: Final amount %s (as agreed) and Total after MOU %s' % (st.get('Final amount'), st.get('Total after MOU')))
+    ok(st.get('Price per sq yd', '').startswith(q(f"inr(Math.round({base} / {area}))")), 'Price per sq yd comes from the Final amount, not the total after MOU (%s)' % st.get('Price per sq yd'))
+    rem = q(f"inr({base} + 25000 - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")
+    ok(st.get('Remaining balance', '').startswith(rem), 'Remaining balance = Total after MOU − Paid till now (%s)' % st.get('Remaining balance'))
     pg.click(f'[data-mouopt="{info["bid"]}"]'); pg.wait_for_timeout(600)
     ok(q(f"bookingById['{info['bid']}'].mouOpted") == 'Opted' and 'MOU sheet' in pg.inner_text('#toastBox'), 'the MOU switch cannot be turned off while the plot has an MOU sheet')
     # MOU dues list

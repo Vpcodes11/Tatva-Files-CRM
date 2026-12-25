@@ -848,6 +848,8 @@ const plotFinalBase = (c, pn) => { const b = finalBkOf(c, pn); const dast = () =
   return sh[g.indexOf(b)]; };
 // MOU price increments are part of the plot's Final amount (owner, Dec 2026)
 const plotFinal = (c, pn) => { const f = plotFinalBase(c, pn), inc = mouIncFor(c, pn); return inc ? (f || 0) + inc : f; };
+// Final amount as agreed (no MOU increments) — what the lists and the folder call "Final amount"
+const clientFinalBase = c => { const v = clientPlots(c).map(pn => plotFinalBase(c, pn)).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
 const clientFinal = c => { const v = clientPlots(c).map(pn => plotFinal(c, pn)).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
 // A client's remarks: what they said when the plot was put on hold (the hold remark), plus every remark added later with
 // "+ Add remark" (payment calls, meetings, other calls). The Clients list shows the newest one.
@@ -1727,7 +1729,8 @@ V.clients = () => {
     {k: 'agent', label: 'Agent', get: c => (bookingById[c.bookings[0]] || {}).by, multi: c => [...new Set(c.bookings.flatMap(id => agentsOf(bookingById[id].by)))], cell: c => { const a = [...new Set(c.bookings.flatMap(id => agentsOf((bookingById[id] || {}).by)))]; return a.length ? `<span class="one" title="${esc(a.join(', '))}">${esc(a.join(', '))}</span>` : '<span class="muted">—</span>'; }},
     {k: 'status', label: 'Status', order: ['Booked', 'On hold', 'Lapsed'], get: c => clientStatus(c)[0], cell: c => `<span class="badge ${clientStatus(c)[1]}">${clientStatus(c)[0]}</span>`},
     {k: 'doc', label: 'Documents', order: DOC_ORDER, get: c => c.docStatus, cell: c => `<span class="one doc" title="${esc(c.docStatus || '')}">${ed('clients', c, 'docStatus', 'select', 'docStatus')}</span>`},
-    {k: 'final', label: 'Final amount', type: 'money', nofilter: true, totalIf: c => clientStatus(c)[0] === 'Booked', get: clientFinal},
+    {k: 'final', label: 'Final amount', type: 'money', nofilter: true, totalIf: c => clientStatus(c)[0] === 'Booked', get: clientFinalBase,
+      cell: c => { const f = clientFinalBase(c), t = clientFinal(c); return f == null ? '<span class="muted">—</span>' : t != null && t !== f ? `<span title="Total after MOU (with MOU increments): ${esc(inr(t))}">${inr(f)}</span>` : inr(f); }}, // one line per row: the total after MOU on hover
     {k: 'paid', label: 'Paid till now', type: 'money', nofilter: true, get: c => clientPaid(c) || null},
     {k: 'remark', label: 'Remark', nofilter: true, get: c => (clientRemark(c) || {}).text || null, cell: c => { const r = clientRemark(c);
       // one layout for every row: the remark on one line, where/when it was said under it, and the + button on the right
@@ -1752,14 +1755,18 @@ V.client = id => {
   // a lapsed hold has no price to pay any more, so only a Booked plot or an active hold gives the final amount
   const finalBk = pn => finalBkOf(c, pn);
   const finalOf = pn => plotFinal(c, pn);
+  // owner, Dec 2026: two amounts — the Final amount as agreed (14 lakh or after a discount; Price per sq yd comes from it)
+  // and the total after the MOU (+ its increments). Remaining balance is what's left of the total after the MOU.
+  const baseOf = pn => plotFinalBase(c, pn), incOf = pn => mouIncFor(c, pn) || 0;
   const sum = a => { const v = a.filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) : null; };
   const H = sel === 'all'
-    ? {no: plots.join(', ') || '—', size: clientSize(c), final: sum(plots.map(finalOf)) ?? final, paid}
-    : {no: sel, size: D.plots[sel] ? D.plots[sel].area : null, final: finalOf(sel), paid: Math.round(plotPaid(sel))};
+    ? {no: plots.join(', ') || '—', size: clientSize(c), final: sum(plots.map(finalOf)) ?? final, base: sum(plots.map(baseOf)), inc: plots.reduce((a, pn) => a + incOf(pn), 0), paid}
+    : {no: sel, size: D.plots[sel] ? D.plots[sel].area : null, final: finalOf(sel), base: baseOf(sel), inc: incOf(sel), paid: Math.round(plotPaid(sel))};
+  const onMou = (sel === 'all' ? plots : [sel]).some(pn => c.bookings.map(id => bookingById[id]).some(bk => bk && String(bk.plot) === String(pn) && isConvertedBooking(bk) && (bk.mouOpted === 'Opted' || mouOfBooking(bk.id))));
   const rem = H.final != null ? H.final - H.paid : null;
   // QA BUG-005: price per sq yd only over plots that have a final amount (a held plot with no price yet doesn't dilute it)
-  const priced = (sel === 'all' ? plots : [sel]).filter(pn => finalOf(pn) > 0 && D.plots[pn] && D.plots[pn].area > 0);
-  const pYdFinal = priced.reduce((a, pn) => a + finalOf(pn), 0), pYdSize = priced.reduce((a, pn) => a + D.plots[pn].area, 0);
+  const priced = (sel === 'all' ? plots : [sel]).filter(pn => baseOf(pn) > 0 && D.plots[pn] && D.plots[pn].area > 0);
+  const pYdFinal = priced.reduce((a, pn) => a + baseOf(pn), 0), pYdSize = priced.reduce((a, pn) => a + D.plots[pn].area, 0);
   const perYd = pYdSize ? Math.round(pYdFinal / pYdSize) : null;
   const perYdNote = sel === 'all' && priced.length && priced.length < plots.length ? `<span class="muted" style="font-size:12px;display:block;font-weight:400">plots ${esc(priced.join(', '))} only</span>` : '';
   const shownPlots = sel === 'all' ? plots : [sel];
@@ -1860,7 +1867,8 @@ V.client = id => {
   <div class="stat"><small>Plot size</small><div>${H.size != null ? (Math.round(H.size * 100) / 100).toLocaleString('en-IN') + ' <span style="font-size:12px;color:var(--ink3)">sq yd</span>' : '—'}</div></div>
   <div class="stat"><small>Price per sq yd</small><div>${perYd != null ? inr(perYd) + perYdNote : '—'}</div></div>
   <div class="stat"><small>Final amount</small><div>${(() => { const fb = sel !== 'all' ? finalBk(sel) : plots.length === 1 ? finalBk(plots[0]) : null;
-    return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.final)) : inr(H.final); })()}</div></div>
+    return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.base)) : inr(H.base); })()}</div></div>
+  ${onMou ? `<div class="stat"><small>Total after MOU</small><div>${H.final != null ? inr(H.final) : '—'}${H.inc ? `<span class="muted" style="font-size:12px;display:block;font-weight:400">+ ${inr(H.inc)} MOU increment</span>` : ''}</div></div>` : ''}
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
   <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
   <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}${docSince(c) ? `<span class="docsince">since ${fd(docSince(c))}</span>` : ''}</div></div></div>
@@ -2189,7 +2197,7 @@ V.landowners = () => {
     {k: 'owner', label: 'Owner', get: r => r.l ? r.l.owner : r.c ? r.c.name : null, cell: r => r.l ? ed('landowners', r.l, 'owner') : esc(r.c ? r.c.name : '—')},
     {k: 'client', label: 'Client folder', get: r => r.c ? r.c.name : null, cell: r => r.c ? `<a data-go="#/client/${r.c.id}" style="color:var(--accent);cursor:pointer">${esc(r.c.name)}</a>` : '<span class="muted">—</span>'},
     {k: 'sq', label: 'Sq yd', type: 'num', get: r => r.l && r.l.sqYard != null ? r.l.sqYard : r.p ? r.p.area : null},
-    {k: 'final', label: 'Final amount', type: 'money', get: r => r.b ? (r.c ? plotFinal(r.c, r.no) : r.b.finalAmount || null) : null},
+    {k: 'final', label: 'Final amount', type: 'money', get: r => r.b ? (r.c ? plotFinalBase(r.c, r.no) : r.b.finalAmount || null) : null},
     {k: 'sale', label: 'Total sale value', type: 'money', get: r => r.l ? r.l.saleValue : null, cell: r => r.l ? ed('landowners', r.l, 'saleValue', 'money') : `<button type="button" class="addq" data-reg="${esc(r.no)}" title="Add this plot to the Dastavej register">+ Add to register</button>`},
     {k: 'paid', label: 'Paid (register)', type: 'money', get: r => r.l ? r.l.anjaneePaid : null, cell: r => r.l ? ed('landowners', r.l, 'anjaneePaid', 'money') : '<span class="muted">—</span>'},
     {k: 'reg', label: 'Dastavej register', get: r => r.l ? 'In register' : 'Not in register'}
