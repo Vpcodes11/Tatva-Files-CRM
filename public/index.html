@@ -1912,8 +1912,10 @@ V.client = id => {
 // / Overdue are always worked out, never typed. Each sheet keeps its own choice of columns (`cols`) and its own extra
 // columns (`custom`, values in `cv`).
 const MOU_COLS = [['month', 'Months'], ['outstanding', 'Outstanding'], ['planAmt', 'Amount to be paid as per payment plan'], ['due', 'Due date'],
-  ['recDate', 'Received date'], ['recAmt', 'Received amount'], ['mode', 'Mode'], ['verifiedBy', 'Verified by'], ['acCredited', 'A/c credited'], ['note', 'Note'], ['status', 'Status']];
-const MOU_DEFAULT_COLS = ['month', 'outstanding', 'planAmt', 'due', 'recDate', 'recAmt', 'verifiedBy', 'acCredited', 'status'];
+  ['recDate', 'Received date'], ['recAmt', 'Received amount'], ['cover', 'Paid for this month'], ['mode', 'Mode'], ['verifiedBy', 'Verified by'], ['acCredited', 'A/c credited'], ['note', 'Note'], ['status', 'Status']];
+// a sheet's chosen columns; sheets made before "Paid for this month" existed get it after Received amount
+const mouCols = m => { const c = m.cols && m.cols.length ? m.cols.slice() : MOU_DEFAULT_COLS.slice(); if (!m.colsV && !c.includes('cover')) c.splice(c.includes('recAmt') ? c.indexOf('recAmt') + 1 : c.length, 0, 'cover'); return c; };
+const MOU_DEFAULT_COLS = ['month', 'outstanding', 'planAmt', 'due', 'recDate', 'recAmt', 'cover', 'verifiedBy', 'acCredited', 'status'];
 const AC_NAMES = ['TRPL', 'Anjanee Infraspace Limited'];
 const mouOfBooking = bid => D.mou.find(m => m.bid === bid) || null;
 const mouPays = m => D.payments.filter(p => p.mouOf === m.id);
@@ -1922,28 +1924,31 @@ const addMonths = (iso, k) => { const [y, m, d] = iso.split('-').map(Number); co
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; };
 // the schedule: `months` rows of `monthly`, the last one adjusted so the rows add up to the MOU amount exactly
 function mouSchedule(amount, monthly, firstDue, months) {
+  monthly = Math.round(+monthly || 0); amount = Math.round(+amount || 0); // whole rupees only (owner, Dec 2026)
   const rows = []; for (let i = 0; i < months; i++) rows.push({due: addMonths(firstDue, i), amount: monthly});
   if (rows.length) rows[rows.length - 1].amount = Math.max(0, Math.round(amount - monthly * (months - 1)));
   return rows;
 }
+// The sheet's months are paid in order (owner, Dec 2026): all the money received for the sheet is put against month 1,
+// then month 2 … — so ₹1,00,000 paid against a ₹10,000 EMI marks 10 months Paid (whichever month it was entered on),
+// ₹9,000 marks the month Part paid, and anything beyond the last month is shown as paid ahead. All amounts whole rupees.
 function mouCalc(m) {
-  const today = todayISO(), pays = mouPays(m).filter(received);
-  const incs = m.incs || [], incTotal = incs.reduce((a, x) => a + (+x.amount || 0), 0);
-  const total = (+m.amount || 0) + incTotal;
-  let planned = 0;
+  const today = todayISO(), pays = mouPays(m).filter(received), R = v => Math.round(+v || 0);
+  const incs = m.incs || [], incTotal = incs.reduce((a, x) => a + R(x.amount), 0);
+  const total = R(m.amount) + incTotal;
+  const got = pays.reduce((a, p) => a + R(p.amount), 0);
+  let planned = 0, pool = got;
   const rows = (m.plan || []).map((r, i) => {
-    const n = i + 1, ps = pays.filter(p => p.mouMonth === n), got = ps.reduce((a, p) => a + (+p.amount || 0), 0);
-    const owed = (+m.amount || 0) + incs.filter(x => !r.due || !x.date || x.date <= r.due).reduce((a, x) => a + (+x.amount || 0), 0) - planned;
-    planned += +r.amount || 0;
+    const n = i + 1, amount = R(r.amount), ps = pays.filter(p => p.mouMonth === n), entered = ps.reduce((a, p) => a + R(p.amount), 0);
+    const owed = R(m.amount) + incs.filter(x => !r.due || !x.date || x.date <= r.due).reduce((a, x) => a + R(x.amount), 0) - planned;
+    planned += amount;
+    const cover = Math.max(0, Math.min(amount, pool)); pool -= cover; // what of the money received pays this month
     const last = ps.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop() || null;
-    const status = got >= (+r.amount || 0) && got > 0 ? 'Paid' : got > 0 ? 'Part paid' : r.due && r.due < today ? 'Overdue' : 'Due';
-    return {n, due: r.due, amount: +r.amount || 0, outstanding: Math.max(0, Math.round(owed)), got, pays: ps, last, status, late: r.due && r.due < today && got < (+r.amount || 0)};
+    const status = amount > 0 && cover >= amount ? 'Paid' : cover > 0 ? 'Part paid' : r.due && r.due < today ? 'Overdue' : 'Due';
+    return {n, due: r.due, amount, outstanding: Math.max(0, owed), got: cover, entered, short: Math.max(0, amount - cover), fromOther: cover > entered, pays: ps, last, status, late: !!(r.due && r.due < today && cover < amount)};
   });
-  const got = pays.reduce((a, p) => a + (+p.amount || 0), 0);
-  const open = rows.filter(r => r.got < r.amount);
-  const next = open[0] || null;
-  const overdue = rows.filter(r => r.late);
-  return {total, incTotal, got, remaining: Math.round(total - got), rows, planned, paidMonths: rows.filter(r => r.status === 'Paid').length, months: rows.length,
+  const open = rows.filter(r => r.got < r.amount), next = open[0] || null, overdue = rows.filter(r => r.late);
+  return {total, incTotal, got, remaining: total - got, ahead: Math.max(0, pool), rows, planned, paidMonths: rows.filter(r => r.status === 'Paid').length, months: rows.length,
     next: next ? {n: next.n, due: next.due, amount: next.amount - next.got} : null, overdue: {n: overdue.length, amount: overdue.reduce((a, r) => a + r.amount - r.got, 0)}};
 }
 // increments of the MOU sheets of a client's plot (added to the plot's Final amount)
@@ -1955,7 +1960,7 @@ const mouClient = m => clientById[m.cid] || null;
 // the sheet page: #/mou/<id>
 V.mou = id => {
   const m = IDX.mou && IDX.mou[id]; if (!m) return '<h1>MOU sheet not found</h1>';
-  const c = mouClient(m), k = mouCalc(m), cols = m.cols && m.cols.length ? m.cols : MOU_DEFAULT_COLS;
+  const c = mouClient(m), k = mouCalc(m), cols = mouCols(m);
   const custom = m.custom || [];
   const colDefs = [];
   const add = (key, def) => { if (cols.includes(key)) colDefs.push(def); };
@@ -1964,14 +1969,16 @@ V.mou = id => {
   add('planAmt', {k: 'planAmt', label: 'Amount to be paid as per payment plan', type: 'money', get: r => r.amount});
   add('due', {k: 'due', label: 'Due date', type: 'date', get: r => r.due});
   add('recDate', {k: 'recDate', label: 'Received date', type: 'date', get: r => r.last ? r.last.date : null});
-  add('recAmt', {k: 'recAmt', label: 'Received amount', type: 'money', get: r => r.got || null});
+  add('recAmt', {k: 'recAmt', label: 'Received amount', type: 'money', get: r => r.entered || null});
+  add('cover', {k: 'cover', label: 'Paid for this month', type: 'money', get: r => r.got || null,
+    cell: r => r.got ? `${inr(r.got)}${r.short && r.got ? `<small class="muted" style="display:block">${inr(r.short)} short</small>` : ''}${r.fromOther ? `<small class="muted" style="display:block">${r.entered ? 'with another month\'s payment' : 'from another month\'s payment'}</small>` : ''}` : '<span class="muted">—</span>'});
   add('mode', {k: 'mode', label: 'Mode', get: r => r.last ? r.last.mode : null});
   add('verifiedBy', {k: 'verifiedBy', label: 'Verified by', get: r => r.last ? r.last.verifiedBy || null : null});
   add('acCredited', {k: 'acCredited', label: 'A/c credited', get: r => r.last ? r.last.acCredited || null : null});
   add('note', {k: 'note', label: 'Note', nofilter: true, get: r => r.last ? r.last.note || null : null});
   custom.filter(x => cols.includes('c_' + x.id)).forEach(x => colDefs.push({k: 'c_' + x.id, label: x.label, get: r => ((m.cv || {})[r.n] || {})[x.id] || null}));
   add('status', {k: 'status', label: 'Status', get: r => r.status, cell: r => mouStatusBadge(r.status)});
-  colDefs.push({k: 'act', label: '', nofilter: true, get: () => null, cell: r => `<button class="btn small" type="button" data-mourow="${esc(m.id)}|${r.n}">${r.got ? 'Edit' : 'Enter payment'}</button>`});
+  colDefs.push({k: 'act', label: '', nofilter: true, get: () => null, cell: r => `<button class="btn small" type="button" data-mourow="${esc(m.id)}|${r.n}" style="white-space:nowrap">${r.entered ? 'Edit' : r.status === 'Paid' ? '+ Payment' : 'Enter payment'}</button>`});
   const t = tbl('mou-' + m.id, colDefs, k.rows, {noun: 'months', title: 'MOU ' + (c ? c.name : '') + ' plot ' + m.plot, totals: cols.includes('recAmt') ? ['recAmt'] : []});
   const incT = (m.incs || []).length ? tbl('mouinc-' + m.id, [
     {k: 'date', label: 'Date', type: 'date', get: x => x.date}, {k: 'amount', label: 'Increment', type: 'money', get: x => +x.amount || 0},
@@ -1983,7 +1990,7 @@ V.mou = id => {
     `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>MOU sheet · Plot ${esc(m.plot)}</h1>
     <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b>${inr(m.amount)}</b></div><div class="mi"><small>Monthly instalment</small><b>${inr(m.monthly)}</b></div><div class="mi"><small>Months</small><b>${k.months}</b></div><div class="mi"><small>First due</small><b>${fd((m.plan[0] || {}).due)}</b></div></div></div>
     <div class="row" style="gap:8px"><button class="btn" type="button" data-moucols="${esc(m.id)}">Columns</button><button class="btn" type="button" data-mouinc="${esc(m.id)}">+ Increment</button><button class="btn" type="button" data-mouaddm="${esc(m.id)}">+ Add month</button><button class="btn" type="button" data-mouplan="${esc(m.id)}">Edit plan</button>${k.next ? `<button class="btn primary" type="button" data-mourow="${esc(m.id)}|${k.next.n}">+ Enter payment</button>` : ''}</div></div>
-    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increments', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
+    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increments', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${k.ahead ? stat('Paid ahead', inr(k.ahead)) : ''}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
     ${mismatch ? `<div class="note">The months add up to ${inr(k.planned)}, but the MOU total is ${inr(k.total)}${k.incTotal ? ' (with increments)' : ''}. Add a month or change a month's amount so they match.</div>` : ''}
     ${t.html}
     <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">Price increments</h2><button class="btn small" type="button" data-mouinc="${esc(m.id)}">+ Increment</button></div>${incT}`;
@@ -2025,7 +2032,7 @@ function mouCreateDlg(bid) {
     <label>Number of months *<input id="mc_n" inputmode="numeric" value="${nTyped > 0 && nTyped <= 240 ? nTyped : 36}"></label></div>
     <div class="g2"><label>Monthly instalment *<input id="mc_m" ${AMT_ATTR}${emiTyped ? ` value="${emiTyped}" data-typed="1"` : ''}></label><label>First due date *<input id="mc_due" type="date" value="${firstDue}"></label></div>
     <div id="mc_sum" class="note" style="margin:0"></div>`, 'Create sheet', () => {
-      const amt = +$('#mc_amt').value, n = parseInt($('#mc_n').value, 10), mo = +$('#mc_m').value, due = $('#mc_due').value; const err = x => { $('#dlg_err').textContent = x; return false; };
+      const amt = Math.round(+$('#mc_amt').value), n = parseInt($('#mc_n').value, 10), mo = Math.round(+$('#mc_m').value), due = $('#mc_due').value; const err = x => { $('#dlg_err').textContent = x; return false; };
       if (!(amt > 0)) return err('Enter the MOU amount.'); if (!(n > 0 && n <= 240)) return err('Enter the number of months (1 to 240).');
       if (!(mo > 0)) return err('Enter the monthly instalment.'); if (!due) return err('Enter the first due date (dd/mm/yy).');
       if (mo * (n - 1) >= amt) return err(`${n} months of ${inr(mo)} is more than the MOU amount. Lower the instalment or the months.`);
@@ -2061,7 +2068,7 @@ function mouRowDlg(mid, n) {
     ${customs.map(x => `<label>${esc(x.label)}<input data-mcv="${esc(x.id)}" value="${esc(cv[x.id] || '')}"></label>`).join('')}`, 'Save month', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
       if (!datesOk()) return err('A date box holds a date that does not exist.');
-      const due = $('#mr_due').value, plan = $('#mr_plan').value === '' ? null : +$('#mr_plan').value, amt = $('#mr_amt').value === '' ? null : +$('#mr_amt').value, date = $('#mr_date').value;
+      const due = $('#mr_due').value, plan = $('#mr_plan').value === '' ? null : Math.round(+$('#mr_plan').value), amt = $('#mr_amt').value === '' ? null : Math.round(+$('#mr_amt').value), date = $('#mr_date').value;
       if (!due) return err('Enter the due date.'); if (!(plan > 0)) return err('Enter the amount to be paid for this month.');
       if (pay && !(amt > 0)) return err('This month already has a payment: enter its amount (a Super admin can delete the payment in the client folder).');
       if (amt != null && !(amt > 0)) return err('The received amount must be more than 0.'); if (amt > 0 && !date) return err('Enter the received date.');
@@ -2089,7 +2096,7 @@ function mouIncDlg(mid) {
     <label>Reason *<input id="mi_why" placeholder="e.g. 3-month extension"></label>`, 'Add increment', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
       if (!datesOk()) return err('The date does not exist.');
-      const amt = +$('#mi_amt').value, date = $('#mi_date').value, why = $('#mi_why').value.trim();
+      const amt = Math.round(+$('#mi_amt').value), date = $('#mi_date').value, why = $('#mi_why').value.trim();
       if (!(amt > 0)) return err('Enter the increment amount.'); if (!date) return err('Enter the date.'); if (!why) return err('Write the reason.');
       const s = snap(); m.incs = [...(m.incs || []), {id: 'I' + stamp(), date, amount: amt, reason: why, by: ME.name, at: new Date().toISOString()}];
       closeDlg(); commit(s, [{type: 'add', what: 'MOU increment', label: `plot ${m.plot} · ${inr(amt)} · ${why}`, cid: m.cid}], 'Increment added');
@@ -2107,7 +2114,7 @@ function mouPlanDlg(mid) {
     <div class="g2"><label>MOU amount *<input id="mp_amt" ${AMT_ATTR} value="${m.amount}"></label><label>Number of months *<input id="mp_n" inputmode="numeric" value="${m.plan.length}"></label></div>
     <div class="g2"><label>Monthly instalment *<input id="mp_m" ${AMT_ATTR} value="${m.monthly}"></label><label>First due date *<input id="mp_due" type="date" value="${esc((m.plan[0] || {}).due || m.firstDue || '')}"></label></div>`, 'Save plan', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
-      const amt = +$('#mp_amt').value, n = parseInt($('#mp_n').value, 10), mo = +$('#mp_m').value, due = $('#mp_due').value;
+      const amt = Math.round(+$('#mp_amt').value), n = parseInt($('#mp_n').value, 10), mo = Math.round(+$('#mp_m').value), due = $('#mp_due').value;
       if (!(amt > 0) || !(n > 0 && n <= 240) || !(mo > 0) || !due) return err('Fill in all four boxes (months 1 to 240).');
       if (n < Math.max(0, ...paidN)) return err(`Month ${Math.max(...paidN)} already has a payment: keep at least ${Math.max(...paidN)} months.`);
       if (n > 1 && mo * (n - 1) >= amt) return err(`${n} months of ${inr(mo)} is more than the MOU amount. Lower the instalment or the months.`);
@@ -2125,14 +2132,14 @@ function mouPlanDlg(mid) {
     });
 }
 function mouColsDlg(mid) {
-  const m = IDX.mou[mid]; if (!m) return; const cols = m.cols && m.cols.length ? m.cols : MOU_DEFAULT_COLS; let custom = (m.custom || []).slice();
+  const m = IDX.mou[mid]; if (!m) return; const cols = mouCols(m); let custom = (m.custom || []).slice();
   const draw = () => `${MOU_COLS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-mc="${k}"${cols.includes(k) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
     ${custom.map(x => `<label class="ck"><input type="checkbox" data-mc="c_${esc(x.id)}"${cols.includes('c_' + x.id) ? ' checked' : ''}> ${esc(x.label)} <span class="muted">(own column)</span> <button type="button" class="btn small" data-mcrm="${esc(x.id)}">Remove</button></label>`).join('')}`;
   openDlg('Columns', 'MOU plot ' + esc(m.plot) + ' · tick what this client\'s sheet shows', `<div id="mc_list" style="display:grid;gap:8px">${draw()}</div>
     <div class="row" style="gap:8px;margin-top:6px"><input id="mc_new" placeholder="Your own column, e.g. Cheque no." style="flex:1"><button type="button" class="btn" id="mc_add">+ Add column</button></div>`, 'Save columns', () => {
       const chosen = [...document.querySelectorAll('[data-mc]')].filter(i => i.checked).map(i => i.dataset.mc);
       if (!chosen.length) { $('#dlg_err').textContent = 'Tick at least one column.'; return false; }
-      const s = snap(); m.cols = chosen; m.custom = custom;
+      const s = snap(); m.cols = chosen; m.colsV = 2; m.custom = custom;
       closeDlg(); commit(s, [{type: 'add', what: 'MOU columns changed', label: 'plot ' + m.plot, cid: m.cid}], 'Columns saved');
     });
   const list = $('#mc_list');
