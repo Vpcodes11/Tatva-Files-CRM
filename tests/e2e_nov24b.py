@@ -48,9 +48,9 @@ with sync_playwright() as p:
        'Export all has every visit, every client and all 415 plots')
     # --- delete a visit, a client folder, then restore
     nv = a.evaluate(E, "D.visits.length"); vid = a.evaluate(E, "D.visits.find(v => !v.client).id"); vname = a.evaluate(E, f"IDX.visits['{vid}'].name")
-    a.evaluate(E, f"location.hash='#/visit/{vid}'"); a.wait_for_timeout(300); a.click('[data-del]'); a.click('[data-dlgok]')
+    a.evaluate(E, f"location.hash='#/visit/{vid}'"); a.wait_for_timeout(300); a.click('.card h2 .pen'); a.wait_for_timeout(300); a.click('.dlg [data-dlgdel]'); a.wait_for_selector('#delete_remark'); a.click('[data-dlgok]')
     ok('Enter a deletion remark' in a.inner_text('#dlg_err'), 'delete dialog requires a remark')
-    ok(a.eval_on_selector('[data-dlgok]', "el => getComputedStyle(el).color !== getComputedStyle(el).backgroundColor && getComputedStyle(el).backgroundColor === getComputedStyle(document.querySelector('[data-del]')).color"), 'delete confirmation uses the danger style')
+    ok(a.eval_on_selector('[data-dlgok]', "el => getComputedStyle(el).color !== getComputedStyle(el).backgroundColor && getComputedStyle(el).backgroundColor === (() => { const t = document.createElement('button'); t.className = 'btn danger'; document.body.appendChild(t); const c = getComputedStyle(t).color; t.remove(); return c; })()"), 'delete confirmation uses the danger style')
     status = a.evaluate(E, "fetch('/api/ops',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ops:[{op:'del',coll:'visits',id:D.visits.find(v=>!v.client).id,grp:'Gtest123',remark:'   '}]})}).then(r=>r.status)")
     ok(status == 400, 'server refuses a blank deletion remark')
     a.fill('#delete_remark', 'Duplicate visit <b>reviewed</b>'); a.click('[data-dlgok]'); a.wait_for_timeout(1500)
