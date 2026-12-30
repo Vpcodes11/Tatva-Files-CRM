@@ -15,10 +15,11 @@ with sync_playwright() as p:
     show = lambda: q(f"clientSel['{cid}'] = '{pn}'; render()")
     go(f'#/client/{cid}'); show(); a.wait_for_timeout(300)
     a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200); show(); a.wait_for_timeout(300)
-    q(f"sendOps([{{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouAmount', value: 600000}}, {{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouTenure', value: '12 months'}}, {{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouEmi', value: 50000}}, {{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouStart', value: '2027-01-10'}}]).then(() => {{ const b = bookingById['{bid}']; Object.assign(b, {{mouAmount: 600000, mouTenure: '12 months', mouEmi: 50000, mouStart: '2027-01-10'}}); render(); }})"); a.wait_for_timeout(800); show(); a.wait_for_timeout(300)
+    q(f"(() => {{ const b = bookingById['{bid}'], c = D.clients.find(c => c.bookings.includes(b.id)), v = clientPaid(c, b.plot) + 600000; b.finalAmount = v; return sendOps([{{op: 'patch', coll: 'bookings', id: b.id, field: 'finalAmount', value: v}}]); }})()"); a.wait_for_timeout(800)  # MOU amount is worked out (final - paid): set the final so it comes to 600000
+    q(f"sendOps([{{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouTenure', value: '12 months'}}, {{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouEmi', value: 50000}}, {{op: 'patch', coll: 'bookings', id: '{bid}', field: 'mouStart', value: '2027-01-10'}}]).then(() => {{ const b = bookingById['{bid}']; Object.assign(b, {{mouAmount: 600000, mouTenure: '12 months', mouEmi: 50000, mouStart: '2027-01-10'}}); render(); }})"); a.wait_for_timeout(800); show(); a.wait_for_timeout(300)
     a.click(f'[data-moucreate="{bid}"]'); a.wait_for_timeout(400)
     ok([q("document.querySelector('#mc_amt').value"), q("document.querySelector('#mc_n').value"), q("document.querySelector('#mc_m').value"), q("document.querySelector('#mc_due').value")] == ['600000', '12', '50000', '2027-01-10'],
-       'Create MOU sheet starts from the typed MOU amount, tenure, EMI and start date')
+       'Create MOU sheet: MOU amount worked out (final - paid), tenure, EMI and start date as typed')
     a.click('[data-dlgok]'); a.wait_for_timeout(1500)
     mid = q(f"mouOfBooking('{bid}').id")
     go(f'#/client/{cid}'); show(); a.wait_for_timeout(300)

@@ -14,6 +14,7 @@ with sync_playwright() as p:
     box = lambda sel, v: pg.evaluate("([s, v]) => { const i = document.querySelector(s); i.value = v; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); }", [sel, v])
     # a booked plot, MOU switched on, no sheet yet
     info = q("(() => { const b = D.bookings.find(b => isConvertedBooking(b) && !mouOfBooking(b.id) && D.clients.some(c => c.bookings.includes(b.id) && plotOwner[b.plot] === c.id) && !mouDone(b)); const c = D.clients.find(c => c.bookings.includes(b.id)); return {bid: b.id, cid: c.id, plot: b.plot, opted: b.mouOpted}; })()")
+    q(f"(() => {{ const b = bookingById['{info['bid']}'], c = D.clients.find(c => c.bookings.includes(b.id)), v = clientPaid(c, b.plot) + 600000; b.finalAmount = v; return sendOps([{{op: 'patch', coll: 'bookings', id: b.id, field: 'finalAmount', value: v}}]); }})()"); pg.wait_for_timeout(800)  # MOU amount is worked out (final - paid): set the final so it comes to 600000
     paid0 = q(f"clientPaid(clientById['{info['cid']}'])"); fin0 = q(f"clientFinal(clientById['{info['cid']}'])")
     q(f"location.hash = '#/client/{info['cid']}'"); pg.wait_for_timeout(300)
     sel = pg.locator(f'[data-csel="{info["plot"]}"]')
@@ -21,7 +22,7 @@ with sync_playwright() as p:
     if info['opted'] != 'Opted': pg.click(f'[data-mouopt="{info["bid"]}"]'); pg.wait_for_timeout(900)
     ok(pg.locator(f'[data-moucreate="{info["bid"]}"]').count() == 1, 'MOU switched on, no sheet yet: the folder shows "+ Create MOU sheet"')
     pg.click(f'[data-moucreate="{info["bid"]}"]'); pg.wait_for_timeout(300)
-    pg.fill('#mc_amt', '600000'); pg.fill('#mc_n', '36'); pg.fill('#mc_m', '16667'); box('#mc_due', '2026-08-10'); pg.wait_for_timeout(100)
+    pg.fill('#mc_n', '36'); pg.fill('#mc_m', '16667'); box('#mc_due', '2026-08-10'); pg.wait_for_timeout(100)
     ok('35 × ₹16,667' in pg.inner_text('#mc_sum') and '10/08/26' in pg.inner_text('#mc_sum'), 'the form shows the schedule before saving: %s' % pg.inner_text('#mc_sum'))
     pg.click('[data-dlgok]'); pg.wait_for_timeout(1500)
     mid = q(f"mouOfBooking('{info['bid']}').id")
@@ -46,7 +47,8 @@ with sync_playwright() as p:
     k = q(f"(k => [k.total, k.rows[3].outstanding, k.rows[4].outstanding, k.incTotal])(mouCalc(IDX.mou['{mid}']))")
     ok(k == [625000, 549999, 558332, 25000], 'increment ₹25,000 on 01/12/26: MOU total ₹6,25,000; month 4 outstanding unchanged, month 5 outstanding +₹25,000 (%s)' % k)
     ok(q(f"clientFinal(clientById['{info['cid']}'])") == (fin0 or 0) + 25000, "the increment is added to the client's Final amount")
-    ok('The months add up to' in pg.inner_text('#view'), 'the sheet says the months no longer add up to the MOU total')
+    # owner, Dec 30 2026: the months always add up to the MOU total (the increase goes to the last month), no warning
+    ok('The months add up to' not in pg.inner_text('#view') and q(f"(k => k.planned === k.total)(mouCalc(IDX.mou['{mid}']))"), 'after the increase the months still add up to the MOU total (no warning)')
     pg.click(f'[data-mouaddm="{mid}"]'); pg.wait_for_timeout(900)
     k = q(f"(k => [k.months, k.planned, k.total])(mouCalc(IDX.mou['{mid}']))")
     ok(k == [37, 625000, 625000] and 'The months add up to' not in pg.inner_text('#view'), '"+ Add month" adds month 37 for the rest (₹25,000): months add up again (%s)' % k)
@@ -76,7 +78,9 @@ with sync_playwright() as p:
        'folder blocks: Final amount %s (as agreed) and Total after MOU %s' % (st.get('Final amount'), st.get('Total after MOU')))
     ok(st.get('Price per sq yd', '').startswith(q(f"inr(Math.round({base} / {area}))")), 'Price per sq yd comes from the Final amount, not the total after MOU (%s)' % st.get('Price per sq yd'))
     rem = q(f"inr({base} + 25000 - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")
-    ok(st.get('Remaining balance', '').startswith(rem), 'Remaining balance = Total after MOU − Paid till now (%s)' % st.get('Remaining balance'))
+    ok(st.get('Remaining after MOU', '').startswith(rem), 'Remaining after MOU = Total after MOU − Paid till now (%s)' % st.get('Remaining after MOU'))
+    rem0 = q(f"inr({base} - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")
+    ok(st.get('Remaining on final amount', '').startswith(rem0), 'Remaining on final amount = Final amount − Paid till now (%s)' % st.get('Remaining on final amount'))
     pg.click(f'[data-mouopt="{info["bid"]}"]'); pg.wait_for_timeout(600)
     ok(q(f"bookingById['{info['bid']}'].mouOpted") == 'Opted' and 'MOU sheet' in pg.inner_text('#toastBox'), 'the MOU switch cannot be turned off while the plot has an MOU sheet')
     # MOU dues list

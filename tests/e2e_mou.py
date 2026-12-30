@@ -52,7 +52,8 @@ with sync_playwright() as p:
     bk = q(f"(b => [b.mouOpted, b.mouPlan, b.mouNo, b.mouDate, b.mouStart, b.mouAmount, b.mouReceived, b.mouRemaining, b.mouTenure, b.mouEmi])(bookingById['{bid}'])")
     ok(bk == ['Opted', 'Fixed payment', 'MOU-0142', '2026-11-27', '2026-12-10', 1151000, 300000, 851000, '12 months', 70917], 'all MOU values saved (after reload): %s' % bk)
     t = q("document.querySelector('.moub').innerText")
-    ok('₹3,00,000' in t and '₹8,51,000' in t and '₹70,917' in t and '₹11,51,000' in t and '10/12/26' in t and 'Fixed payment' in t, 'money shown as ₹ amounts, start date as dd/mm/yy')
+    auto = q(f"inr(mouAutoAmount(clientById['{cid}'], bookingById['{bid}'].plot, null))")  # owner, Dec 30 2026: MOU amount = final − paid, worked out
+    ok('₹3,00,000' in t and '₹8,51,000' in t and '₹70,917' in t and auto in t and '10/12/26' in t and 'Fixed payment' in t, 'money shown as ₹ amounts (MOU amount worked out: %s), start date as dd/mm/yy' % auto)
     ok(q(f"clientPaid(clientById['{cid}'])") == paid0, 'MOU money is separate: Paid till now unchanged')
     # 3 boxes per row: MOU number / MOU date / received on one row
     tops = q("['MOU start date', 'MOU amount', 'MOU tenure', 'Monthly EMI'].map(t => Math.round([...document.querySelectorAll('.moub > .kv')].find(k => k.querySelector('small').textContent === t).getBoundingClientRect().top))")
