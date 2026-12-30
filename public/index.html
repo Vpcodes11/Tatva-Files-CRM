@@ -220,6 +220,8 @@ tfoot td{font-weight:700;border-bottom:none}
 .ed{display:inline-flex;align-items:center;gap:4px}
 .pen{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;border:none;background:none;color:var(--ink3);cursor:pointer;opacity:.45;padding:0;flex:none}
 .pen svg{width:13px;height:13px}
+.psub .pen.pen-big{width:auto;height:32px;padding:0 14px;gap:6px;display:inline-flex;align-items:center;margin-left:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--accent);opacity:1;font:600 13px var(--font);text-transform:none;letter-spacing:0;vertical-align:middle}
+.psub .pen.pen-big svg{width:15px;height:15px}.psub .pen.pen-big:hover{background:var(--soft);border-color:var(--accent)}
 tr:hover .pen,.card h2 .pen,.psub .pen,.stat .pen,.pen:focus{opacity:.85}
 .stats .stat{position:relative}.stat small .pen{position:absolute;top:8px;right:8px}
 td.pcell,th.pcell{width:30px;padding-left:0!important;padding-right:6px!important;text-align:right}
@@ -1059,6 +1061,7 @@ function addPencils(root) {
     if (!head) return;
     const title = 'Edit ' + (head.childNodes[0] ? head.childNodes[0].textContent.trim() : '').toLowerCase();
     const b = mk(g, title || 'Edit'); const src = head.querySelector('.src');
+    if (g.classList.contains('moub')) { b.classList.add('pen-big'); b.insertAdjacentText('beforeend', 'Edit'); } // owner, Dec 30 2026: a proper Edit button on the MOU
     if (src) head.insertBefore(b, src); else head.appendChild(b);
   });
 }
@@ -1763,7 +1766,7 @@ V.client = id => {
     ? {no: plots.join(', ') || '—', size: clientSize(c), final: sum(plots.map(finalOf)) ?? final, base: sum(plots.map(baseOf)), inc: plots.reduce((a, pn) => a + incOf(pn), 0), paid}
     : {no: sel, size: D.plots[sel] ? D.plots[sel].area : null, final: finalOf(sel), base: baseOf(sel), inc: incOf(sel), paid: Math.round(plotPaid(sel))};
   const onMou = (sel === 'all' ? plots : [sel]).some(pn => c.bookings.map(id => bookingById[id]).some(bk => bk && String(bk.plot) === String(pn) && isConvertedBooking(bk) && (bk.mouOpted === 'Opted' || mouOfBooking(bk.id))));
-  const rem = H.final != null ? H.final - H.paid : null;
+  const rem = H.final != null ? H.final - H.paid : null, remBase = H.base != null ? H.base - H.paid : null;
   // QA BUG-005: price per sq yd only over plots that have a final amount (a held plot with no price yet doesn't dilute it)
   const priced = (sel === 'all' ? plots : [sel]).filter(pn => baseOf(pn) > 0 && D.plots[pn] && D.plots[pn].area > 0);
   const pYdFinal = priced.reduce((a, pn) => a + baseOf(pn), 0), pYdSize = priced.reduce((a, pn) => a + D.plots[pn].area, 0);
@@ -1832,7 +1835,7 @@ V.client = id => {
         cell('MOU plan', ed('bookings', b, 'mouPlan', 'select', 'mouPlan') + `<span hidden data-own-label>${ed('bookings', b, 'mouNo')}</span>`, !mOn), // MOU number stays editable in the pencil
         ...(ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increase by admin ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
             cell('Monthly EMI', inr(ms.monthly)), cell('Received till now', `<b style="color:var(--sold)">${inr(mk.got)}</b>`), cell('Remaining', `<b${mk.remaining > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, mk.remaining))}</b>`)]
-          : [cell('MOU start date', ed('bookings', b, 'mouStart', 'date'), !mOn), cell('MOU amount', ed('bookings', b, 'mouAmount', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn),
+          : [cell('MOU start date', ed('bookings', b, 'mouStart', 'date'), !mOn), cell('MOU amount', mouAutoAmount(c, b.plot, null) != null ? `${inr(mouAutoAmount(c, b.plot, null))}<span hidden data-own-label>${ed('bookings', b, 'mouAmount', 'money')}</span>` : ed('bookings', b, 'mouAmount', 'money'), !mOn), cell('MOU tenure', ed('bookings', b, 'mouTenure'), !mOn),
             cell('Monthly EMI', ed('bookings', b, 'mouEmi', 'money'), !mOn), cell('Received till now', ed('bookings', b, 'mouReceived', 'money'), !mOn), cell('Remaining', ed('bookings', b, 'mouRemaining', 'money'), !mOn)]),
         `<div class="mou2">${cell('Next due', nextDue, !mOn && !ms)}${cell('MOU sheet', sheetCell)}</div>`].join('') : ''}
       ${sep}<div class="dvrow">${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Actual Dastavej Date', d ? ed('dastavej', d, 'actualDate', 'date') : '—')}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div></div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
@@ -1870,7 +1873,8 @@ V.client = id => {
     return fb ? ed('bookings', fb, 'finalAmount', 'money', '', inr(H.base)) : inr(H.base); })()}</div></div>
   ${onMou ? `<div class="stat"><small>Total after MOU</small><div>${H.final != null ? inr(H.final) : '—'}${H.inc ? `<span class="muted" style="font-size:12px;display:block;font-weight:400">+ ${inr(H.inc)} increase by admin</span>` : ''}</div></div>` : ''}
   <div class="stat"><small>Paid till now</small><div>${inr(H.paid)}</div></div>
-  <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than the final amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>
+  ${onMou ? `<div class="stat"><small>${remBase != null && remBase < 0 ? 'Paid extra' : 'Remaining on final amount'}</small><div style="color:${remBase != null && remBase > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${remBase != null && remBase < 0 ? 'title="The client has paid more than this amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${remBase != null ? inr(Math.abs(remBase)) : '—'}</div></div>
+  <div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining after MOU'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than this amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>` : `<div class="stat"><small>${rem != null && rem < 0 ? 'Paid extra' : 'Remaining balance'}</small><div style="color:${rem != null && rem > 0 ? 'var(--lapsed)' : 'var(--sold)'}" ${rem != null && rem < 0 ? 'title="The client has paid more than this amount. Check the final amount or the payments (Data check lists these clients)."' : ''}>${rem != null ? inr(Math.abs(rem)) : '—'}</div></div>`}
   <div class="stat"><small>Document status</small><div style="font-size:15px;padding-top:4px">${ed('clients', c, 'docStatus', 'select', 'docStatus')}${docSince(c) ? `<span class="docsince">since ${fd(docSince(c))}</span>` : ''}</div></div></div>
   ${sel !== 'all' && pays.some(p => (p.plots || []).filter(x => mine.has(x)).length > 1 && p.plots.includes(sel)) ? `<div class="note">A payment written for more than one plot is split equally between those plots here.</div>` : ''}
   ${ret.length ? `<div class="note">${ret.length} returned cheque${ret.length > 1 ? 's' : ''} (${inr(ret.reduce((a, p) => a + (p.amount || 0), 0))}) not counted in Paid till now.</div>` : ''}
@@ -1932,15 +1936,29 @@ function mouSchedule(amount, monthly, firstDue, months) {
 // The sheet's months are paid in order (owner, Dec 2026): all the money received for the sheet is put against month 1,
 // then month 2 … — so ₹1,00,000 paid against a ₹10,000 EMI marks 10 months Paid (whichever month it was entered on),
 // ₹9,000 marks the month Part paid, and anything beyond the last month is shown as paid ahead. All amounts whole rupees.
+// owner, Dec 30 2026: the MOU amount is never typed — it is the real remaining amount, worked out:
+// Final amount (as agreed) − everything paid for the plot outside the MOU sheet (hold, booking, DP, other payments).
+// Only the increase is typed (by the admin). So the MOU's Remaining always = the folder's Remaining balance after MOU.
+function mouAutoAmount(c, pn, m) {
+  if (!c) return null; const fin = plotFinalBase(c, pn); if (fin == null || !(fin > 0)) return null;
+  const inMou = m ? mouPays(m).filter(received).reduce((a, p) => a + payShare(p, pn, new Set(clientPlots(c)), false), 0) : 0;
+  return Math.max(0, Math.round(fin - (clientPaid(c, pn) - inMou)));
+}
+const mouBase = m => { const a = mouAutoAmount(mouClient(m), m.plot, m); return a != null ? a : Math.round(+m.amount || 0); };
 function mouCalc(m) {
   const today = todayISO(), pays = mouPays(m).filter(received), R = v => Math.round(+v || 0);
   const incs = m.incs || [], incTotal = incs.reduce((a, x) => a + R(x.amount), 0);
-  const total = R(m.amount) + incTotal;
+  const base = mouBase(m), total = base + incTotal;
   const got = pays.reduce((a, p) => a + R(p.amount), 0);
+  // the months always add up to the MOU total: the difference (amount worked out again, an increase) goes to the last
+  // month(s); a smaller total takes it off the last months first
+  const amts = (m.plan || []).map(r => R(r.amount)); let diff = total - amts.reduce((a, x) => a + x, 0);
+  if (amts.length && diff > 0) amts[amts.length - 1] += diff;
+  for (let i = amts.length - 1; i >= 0 && diff < 0; i--) { const t = Math.min(amts[i], -diff); amts[i] -= t; diff += t; }
   let planned = 0, pool = got;
   const rows = (m.plan || []).map((r, i) => {
-    const n = i + 1, amount = R(r.amount), ps = pays.filter(p => p.mouMonth === n), entered = ps.reduce((a, p) => a + R(p.amount), 0);
-    const owed = R(m.amount) + incs.filter(x => !r.due || !x.date || x.date <= r.due).reduce((a, x) => a + R(x.amount), 0) - planned;
+    const n = i + 1, amount = amts[i], ps = pays.filter(p => p.mouMonth === n), entered = ps.reduce((a, p) => a + R(p.amount), 0);
+    const owed = base + incs.filter(x => !r.due || !x.date || x.date <= r.due).reduce((a, x) => a + R(x.amount), 0) - planned;
     planned += amount;
     const cover = Math.max(0, Math.min(amount, pool)); pool -= cover; // what of the money received pays this month
     const last = ps.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop() || null;
@@ -1948,7 +1966,7 @@ function mouCalc(m) {
     return {n, due: r.due, amount, outstanding: Math.max(0, owed), got: cover, entered, short: Math.max(0, amount - cover), fromOther: cover > entered, pays: ps, last, status, late: !!(r.due && r.due < today && cover < amount)};
   });
   const open = rows.filter(r => r.got < r.amount), next = open[0] || null, overdue = rows.filter(r => r.late);
-  return {total, incTotal, got, remaining: total - got, ahead: Math.max(0, pool), rows, planned, paidMonths: rows.filter(r => r.status === 'Paid').length, months: rows.length,
+  return {base, total, incTotal, got, remaining: total - got, ahead: Math.max(0, pool), rows, planned, paidMonths: rows.filter(r => r.status === 'Paid').length, months: rows.length,
     next: next ? {n: next.n, due: next.due, amount: next.amount - next.got} : null, overdue: {n: overdue.length, amount: overdue.reduce((a, r) => a + r.amount - r.got, 0)}};
 }
 // increments of the MOU sheets of a client's plot (added to the plot's Final amount)
@@ -1989,7 +2007,7 @@ V.mou = id => {
   const stat = (l, v, extra = '') => `<div class="stat"><small>${l}</small><div${extra}>${v}</div></div>`;
   return crumbs([['Files'], ['Clients', '#/clients'], [c ? c.name : 'Client', c ? '#/client/' + c.id : null], ['MOU sheet']]) +
     `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>MOU sheet · Plot ${esc(m.plot)}</h1>
-    <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b>${inr(m.amount)}</b></div><div class="mi"><small>Monthly instalment</small><b>${inr(m.monthly)}</b></div><div class="mi"><small>Months</small><b>${k.months}</b></div><div class="mi"><small>First due</small><b>${fd((m.plan[0] || {}).due)}</b></div></div></div>
+    <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b title="Final amount − paid outside the MOU (worked out)">${inr(k.base)}</b></div><div class="mi"><small>Monthly instalment</small><b>${inr(m.monthly)}</b></div><div class="mi"><small>Months</small><b>${k.months}</b></div><div class="mi"><small>First due</small><b>${fd((m.plan[0] || {}).due)}</b></div></div></div>
     <div class="row" style="gap:8px"><button class="btn" type="button" data-moucols="${esc(m.id)}">Columns</button><button class="btn" type="button" data-mouinc="${esc(m.id)}">+ Increase</button><button class="btn" type="button" data-mouaddm="${esc(m.id)}">+ Add month</button><button class="btn" type="button" data-mouplan="${esc(m.id)}">Edit plan</button>${k.next ? `<button class="btn primary" type="button" data-mourow="${esc(m.id)}|${k.next.n}">+ Enter payment</button>` : ''}</div></div>
     <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increase (by admin)', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat('Remaining', inr(Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : '')}${stat('Months paid', `${k.paidMonths} of ${k.months}`)}${k.ahead ? stat('Paid ahead', inr(k.ahead)) : ''}${stat('Next due', k.next ? `${inr(k.next.amount)} <span class="muted" style="font-size:13px">on ${fd(k.next.due)}</span>` : 'All paid')}${stat('Overdue', k.overdue.n ? `${inr(k.overdue.amount)} <span class="muted" style="font-size:13px">${k.overdue.n} month${k.overdue.n > 1 ? 's' : ''}</span>` : 'None', k.overdue.n ? ' style="color:var(--lapsed)"' : '')}</div>
     ${mismatch ? `<div class="note">The months add up to ${inr(k.planned)}, but the MOU total is ${inr(k.total)}${k.incTotal ? ' (with the increase)' : ''}. Add a month or change a month's amount so they match.</div>` : ''}
@@ -2007,7 +2025,7 @@ V.mous = () => {
     {k: 'client', label: 'Client', get: x => x.c ? x.c.name : null, cell: x => `<b>${esc(x.c ? x.c.name : '—')}</b>`},
     {k: 'plot', label: 'Plot', get: x => x.m.plot},
     {k: 'status', label: 'Status', order: ['Overdue', 'Due', 'Paid ahead', 'Fully paid'], get: x => mouSheetStatus(x.k), cell: x => { const st = mouSheetStatus(x.k); return `<span class="badge ${st === 'Overdue' ? 'b-lapsed' : st === 'Due' ? 'b-hold' : 'b-sold'}">${st}</span>`; }},
-    {k: 'amt', label: 'MOU amount', type: 'money', get: x => Math.round(+x.m.amount || 0)},
+    {k: 'amt', label: 'MOU amount', type: 'money', get: x => x.k.base},
     {k: 'inc', label: 'Increase (admin)', type: 'money', get: x => x.k.incTotal || null},
     {k: 'total', label: 'MOU total', type: 'money', get: x => x.k.total},
     {k: 'got', label: 'Received', type: 'money', get: x => x.k.got},
@@ -2031,13 +2049,13 @@ const mouSheetStatus = k => k.overdue.n ? 'Overdue' : k.next ? 'Due' : k.ahead ?
 // create the plan (from the client folder's MOU block)
 function mouCreateDlg(bid) {
   const b = bookingById[bid]; if (!b) return; const c = D.clients.find(x => x.bookings.includes(bid)); if (!c) return;
-  const fin = plotFinal(c, b.plot), paid = clientPaid(c, b.plot);
-  const left = +b.mouAmount > 0 ? +b.mouAmount : fin != null ? Math.max(0, Math.round(fin - paid)) : '';
+  const fin = plotFinalBase(c, b.plot), paid = clientPaid(c, b.plot), autoAmt = mouAutoAmount(c, b.plot, null);
+  const left = autoAmt != null ? auto : +b.mouAmount > 0 ? Math.round(+b.mouAmount) : '';
   const firstDue = b.mouStart || addMonths(todayISO().slice(0, 8) + '10', 1); // the MOU start date typed in the folder, else the 10th of next month
   const nTyped = parseInt(String(b.mouTenure || '').replace(/\D+/g, ' ').trim(), 10), emiTyped = +b.mouEmi > 0 ? +b.mouEmi : null;
   openDlg('Create MOU sheet', esc(c.name) + ' · plot ' + esc(b.plot), `
     <p class="muted" style="margin:0">The CRM writes one row per month, like your MOU Excel. You can change any month afterwards.</p>
-    <div class="g2"><label>MOU amount *<input id="mc_amt" ${AMT_ATTR} value="${left}"><small class="muted">Final amount ${inr(fin)} − paid ${inr(paid)} = ${inr(left || 0)}</small></label>
+    <div class="g2"><label>MOU amount *<input id="mc_amt" ${AMT_ATTR} value="${left}"${autoAmt != null ? ' readonly' : ''}><small class="muted">${autoAmt != null ? `Worked out: Final amount ${inr(fin)} − paid till now ${inr(paid)}` : 'No final amount yet: type the MOU amount'}</small></label>
     <label>Number of months *<input id="mc_n" inputmode="numeric" value="${nTyped > 0 && nTyped <= 240 ? nTyped : 36}"></label></div>
     <div class="g2"><label>Monthly instalment *<input id="mc_m" ${AMT_ATTR}${emiTyped ? ` value="${emiTyped}" data-typed="1"` : ''}></label><label>First due date *<input id="mc_due" type="date" value="${firstDue}"></label></div>
     <div id="mc_sum" class="note" style="margin:0"></div>`, 'Create sheet', () => {
@@ -2059,6 +2077,7 @@ function mouCreateDlg(bid) {
 }
 // one month: plan (due date, amount) + the payment received for it
 function mouRowDlg(mid, n) {
+  setTimeout(() => ['#mr_amt', '#mr_plan'].forEach(sel => { const el = $(sel); if (el) { el.value = el.value === '' ? '' : String(Math.round(+el.value)); el.addEventListener('blur', () => { if (el.value !== '' && !isNaN(+el.value)) el.value = String(Math.round(+el.value)); }); } }), 0);
   // the Verified by list needs every user's name: fetch them first (once), then open
   if (!USERS && ME.role !== 'Agent') { api('/api/users').then(r => { USERS = r.users; mouRowDlg(mid, n); }).catch(e => toast(e.message)); return; }
   const m = IDX.mou[mid]; if (!m) return; const r = m.plan[n - 1]; if (!r) return; const c = mouClient(m);
@@ -2128,7 +2147,7 @@ function mouPlanDlg(mid) {
   const m = IDX.mou[mid]; if (!m) return; const paidN = new Set(mouPays(m).map(p => p.mouMonth));
   openDlg('Edit plan', 'MOU plot ' + esc(m.plot), `
     <p class="muted" style="margin:0">Changing these writes the schedule again for every month that has no payment yet. Months that already have a payment keep their date and amount.</p>
-    <div class="g2"><label>MOU amount *<input id="mp_amt" ${AMT_ATTR} value="${m.amount}"></label><label>Number of months *<input id="mp_n" inputmode="numeric" value="${m.plan.length}"></label></div>
+    <div class="g2"><label>MOU total<input id="mp_amt" ${AMT_ATTR} value="${mouCalc(m).total}" readonly><small class="muted">Worked out: Final amount − paid outside the MOU${mouCalc(m).incTotal ? ' + increase by admin' : ''}</small></label><label>Number of months *<input id="mp_n" inputmode="numeric" value="${m.plan.length}"></label></div>
     <div class="g2"><label>Monthly instalment *<input id="mp_m" ${AMT_ATTR} value="${m.monthly}"></label><label>First due date *<input id="mp_due" type="date" value="${esc((m.plan[0] || {}).due || m.firstDue || '')}"></label></div>`, 'Save plan', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
       const amt = Math.round(+$('#mp_amt').value), n = parseInt($('#mp_n').value, 10), mo = Math.round(+$('#mp_m').value), due = $('#mp_due').value;
@@ -2143,7 +2162,7 @@ function mouPlanDlg(mid) {
       const kept = merged.reduce((a, r, i) => a + (open.includes(i) ? 0 : +r.amount || 0), 0), left = amt - kept;
       if (open.length && left < mo * (open.length - 1)) return err(`The months already paid come to ${inr(kept)}; what is left (${inr(Math.max(0, left))}) is less than ${open.length - 1} × ${inr(mo)}. Lower the instalment or the months.`);
       open.forEach((i, k) => { merged[i].amount = k === open.length - 1 ? Math.max(0, Math.round(left - mo * (open.length - 1))) : mo; });
-      const s = snap(); m.amount = amt; m.monthly = mo; m.firstDue = due; m.months = n;
+      const s = snap(); m.amount = mouBase(m); m.monthly = mo; m.firstDue = due; m.months = n;
       m.plan = merged;
       closeDlg(); commit(s, [{type: 'add', what: 'MOU plan changed', label: `plot ${m.plot} · ${inr(amt)} in ${n} months`, cid: m.cid}], 'Plan saved');
     });
