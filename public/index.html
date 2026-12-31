@@ -684,6 +684,7 @@ function applyFlow(f) {
   } else if (f.type === 'pay') {
     const np = newPay(f, f.text || 'Payment' + (f.plot ? ' · plot ' + f.plot : ''), f.amount, f.mode, f.plot ? [f.plot] : [], f.cid);
     if (f.dpOf) np.dpOf = f.dpOf; // a down payment (DP) instalment of this booking
+    if (f.dpPart) np.dpPart = f.dpPart; // one part of a DP paid in parts (land share cheque, maintenance cheque, UPI)
     if (f.anj && f.plot) { const c = D.clients.find(x => x.id === f.cid); anjEntries(f.anj, f.plot, f.date, np.id, f.cid, c ? c.name : null); } // part of the DP paid to the land owner
     if (f.refundOf) { np.kind = 'refund'; np.refundOf = f.refundOf; const b = D.bookings.find(x => x.id === f.refundOf); // money given back for a lapsed plot
       if (b) Object.assign(b, {refunded: 'Refunded', refundAmount: refundPays(b).reduce((a, p) => a + (p.amount || 0), 0) + f.amount, refundMode: f.mode, refundDate: f.date}); }
@@ -1666,15 +1667,22 @@ function flowDlg(ds) {
   } else if (ds.flow === 'dp') {
     const b = bookingById[ds.bid]; const c = clientById[ds.cid]; const n = dpEntries(b).length;
     openDlg('Add DP · plot ' + esc(b.plot || ''), esc(c.name) + (n ? ' · DP so far ' + inr(dpTotal(b)) + ' in ' + n + ' payment' + (n > 1 ? 's' : '') : ' · first down payment'), `
-    <label class="hero">DP amount *<input id="fd_amt" ${AMT_ATTR} placeholder="0"></label><div class="g2"><label>DP date *<input id="fd_date" type="date" value="${today()}"></label></div>
+    <label class="hero">DP amount<input id="fd_amt" ${AMT_ATTR} placeholder="0"></label><div class="g2"><label>DP date *<input id="fd_date" type="date" value="${today()}"></label></div>
     <div class="g2"><label>DP mode${modeSel('fd_mode', 'Cheque')}</label><label>Note<input id="fd_note" placeholder="e.g. 3rd instalment (optional)"></label></div>
-    <div class="note" style="margin:0">Saved as a payment of this client, so it counts in Paid till now.</div>${b.plot && isConvertedBooking(b) ? anjDpBox('fd_anj', b.plot) : ''}`, 'Save DP', () => {
-      const amount = num('#fd_amt'); if (!amount) return err('Enter the DP amount.'); if (!$('#fd_date').value) return err('Enter the DP date.');
-      const anj = anjDpRead('fd_anj', amount); if (anj && anj.error) return err(anj.error);
-      const f = {type: 'pay', at: new Date().toISOString(), role: ROLE(), cid: c.id, pid: 'PD' + stamp(), psr: maxSr(D.payments) + 1, amount, date: $('#fd_date').value, mode: $('#fd_mode').value, det: modeVals('fd_mode'),
-        plot: b.plot || null, note: $('#fd_note').value.trim() || null, text: 'Down payment (DP)' + (b.plot ? ' · plot ' + b.plot : ''), dpOf: b.id, anj};
-      runFlow(f, inr(amount) + ' DP added for ' + c.name + (anj ? ' · ' + inr(anj.amount) + ' paid out of it' : ''));
-    }); anjDpWire('fd_anj', '#fd_amt');
+    ${dpPartsBox('fd_pt')}
+    <div class="note" style="margin:0">Saved as payments of this client, so they count in Paid till now.</div>${b.plot && isConvertedBooking(b) ? anjDpBox('fd_anj', b.plot) : ''}`, 'Save DP', () => {
+      const amount = num('#fd_amt'), parts = dpPartsRead('fd_pt'); if (parts.error) return err(parts.error);
+      if (!amount && !parts.length) return err('Enter the DP amount, or tick a part below and fill it in.'); if (amount && !$('#fd_date').value) return err('Enter the DP date.');
+      const total = amount + parts.reduce((a, x) => a + x.amount, 0);
+      const anj = anjDpRead('fd_anj', total); if (anj && anj.error) return err(anj.error);
+      const base = {type: 'pay', at: new Date().toISOString(), role: ROLE(), cid: c.id, plot: b.plot || null, dpOf: b.id}, ps = stamp(), psr = maxSr(D.payments) + 1;
+      const fs = [...(amount ? [{...base, amount, date: $('#fd_date').value, mode: $('#fd_mode').value, det: modeVals('fd_mode'), note: $('#fd_note').value.trim() || null, text: 'Down payment (DP)' + (b.plot ? ' · plot ' + b.plot : '')}] : []),
+        ...parts.map(x => ({...base, amount: x.amount, date: x.date, mode: x.mode, det: x.det, note: $('#fd_note').value.trim() || null, dpPart: x.part, text: 'Down payment (DP) · ' + x.part + (b.plot ? ' · plot ' + b.plot : '')}))]
+        .map((f, i) => ({...f, pid: 'PD' + ps + (i ? '_' + i : ''), psr: psr + i}));
+      if (anj) fs[0].anj = anj;
+      const sn = snap(); fs.forEach(applyFlow); closeDlg();
+      commit(sn, fs, inr(total) + ' DP added for ' + c.name + (fs.length > 1 ? ' in ' + fs.length + ' parts' : '') + (anj ? ' · ' + inr(anj.amount) + ' paid out of it' : ''));
+    }); dpPartsWire('fd_pt', '#fd_amt'); anjDpWire('fd_anj', '#fd_amt');
   } else if (ds.flow === 'pay') {
     const c = clientById[ds.cid]; const plots = clientPlots(c);
     openDlg('Add payment', esc(c.name), `
@@ -2376,14 +2384,15 @@ function addAnjPay(no, e, rid, rsr, owner) {
 const AJ_MODES = ['Cheque', 'Cash', 'UPI / Online', 'NEFT', 'RTGS', 'Other'];
 const ajLine = (idp, k, on, title, sub, body) => `<div class="ajl${on ? ' on' : ''}" data-ajl="${k || 'land'}"><label class="ajl-h"><input type="checkbox" id="${idp}_${k}on"${on ? ' checked' : ''}><span><b>${title}</b><small>${sub}</small></span></label>
   <div class="ajl-b" id="${idp}_${k}f"${on ? '' : ' style="display:none"'}>${body}</div></div>`;
-const ajCheque = (idp, k, amt, no) => `<div class="ajg"><label>Amount (₹)<input id="${idp}_${k}amt" data-plot="${esc(no)}" ${AMT_ATTR} value="${amt || ''}"></label>
+const ajCheque = (idp, k, amt, no) => `<div class="ajg"><label>Amount (₹)<input id="${idp}_${k}amt" data-plot="${esc(no)}" ${AMT_ATTR} value="${amt || ''}" placeholder="Type the amount"></label>
   <label>Cheque no.<input id="${idp}_${k}chq" inputmode="numeric" maxlength="12" placeholder="e.g. 004512"></label><label>Bank<input id="${idp}_${k}bank" placeholder="Drawn on which bank"></label></div>`;
 const anjDpBox = (idp, no) => {
-  const l = landReg(no), landOn = !(l && (l.anjaneePaid || 0) > 0), maintOn = !anjSum(anjMaintPays(l));
+  // owner, Dec 31 2026: nothing is ticked or filled in by itself — each line is typed by hand
+  const l = landReg(no), maintPaid = anjSum(anjMaintPays(l)), landOn = false, maintOn = false;
   const left = Math.max(0, anjRemaining(l));
-  return `<div class="anjbox" id="${idp}_box"><div class="anjbox-h"><b>Paid out of this DP</b><small>Saved in Land &amp; legal payments for plot ${esc(no)}, linked to this DP.${l && l.anjaneePaid ? ` Already paid to Anjanee for this plot: ${inr(l.anjaneePaid)}.` : ''}</small></div>
-  ${ajLine(idp, '', landOn, 'Land share', `Cheque to ${esc(ANJ_NAME)} · share ${inr(anjTotalDue(l))}${l && l.anjaneePaid ? ' · left ' + inr(left) : ''}`, ajCheque(idp, '', left || anjDpDefault(), no))}
-  ${ajLine(idp, 'm', maintOn, 'Maintenance', `Cheque to ${esc(ANJ_NAME)} · ${inr(anjMaintDefault())} per plot${maintOn ? '' : ' · already paid for this plot'}`, ajCheque(idp, 'm', anjMaintDefault(), no))}
+  return `<div class="anjbox" id="${idp}_box"><div class="anjbox-h"><b>Paid out of this DP</b><small>Tick a line and type its amount and details yourself. Saved in Land &amp; legal payments for plot ${esc(no)}, linked to this DP.${l && l.anjaneePaid ? ` Already paid to Anjanee for this plot: ${inr(l.anjaneePaid)}.` : ''}</small></div>
+  ${ajLine(idp, '', landOn, 'Land share', `Cheque to ${esc(ANJ_NAME)} · share ${inr(anjTotalDue(l))}${l && l.anjaneePaid ? ' · left ' + inr(left) : ''}`, ajCheque(idp, '', '', no))}
+  ${ajLine(idp, 'm', maintOn, 'Maintenance', `Cheque to ${esc(ANJ_NAME)} · ${inr(anjMaintDefault())} per plot${maintPaid ? ' · already paid for this plot' : ''}`, ajCheque(idp, 'm', '', no))}
   ${ajLine(idp, 'v', false, 'Vakil fees', 'Lawyer\'s fees for this plot\'s documents', `<div class="ajg"><label>Amount (₹)<input id="${idp}_vamt" ${AMT_ATTR}></label><label>Vakil<input id="${idp}_vname" placeholder="Vakil's name"></label>
     <label>Paid by<select id="${idp}_vmode">${AJ_MODES.map(m => `<option>${m}</option>`).join('')}</select></label></div><label class="ajfull">Details<input id="${idp}_vdet" placeholder="e.g. Dastavej drafting, notary, stamp paper"></label>`)}
   <div class="ajtot" id="${idp}_tot"></div></div>`;
@@ -2392,17 +2401,50 @@ const anjDpBox = (idp, no) => {
 // than the share) until someone types their own amount; the total line under the panel
 const anjDpWire = (idp, dpSel) => {
   const box = $('#' + idp + '_box'); if (!box) return;
-  const a = $('#' + idp + '_amt'), d = dpSel && $(dpSel); let auto = false;
+  const d = dpSel && $(dpSel);
   const on = k => $('#' + idp + '_' + k + 'on').checked, val = k => on(k) ? Number($('#' + idp + '_' + k + 'amt').value) || 0 : 0;
-  const tot = () => { const dp = d ? Number(d.value) || 0 : 0, out = val('') + val('m') + val('v');
+  const tot = () => { const dp = d ? (d.dataset.total != null ? Number(d.dataset.total) || 0 : Number(d.value) || 0) : 0, out = val('') + val('m') + val('v');
     $('#' + idp + '_tot').innerHTML = out ? `<span>Out of this DP: <b>${inr(out)}</b></span>${dp ? `<span class="${out > dp ? 'bad' : 'muted'}">${out > dp ? 'More than the DP by ' + inr(out - dp) : 'Stays with the company: ' + inr(dp - out)}</span>` : ''}` : '<span class="muted">Nothing paid out of this DP.</span>'; };
-  const fill = () => { if (a.dataset.typed || !d) return; const v = Number(d.value), share = Math.max(0, anjRemaining(landReg(a.dataset.plot))) || anjDpDefault();
-    auto = true; a.value = v > 0 ? Math.max(0, Math.min(share, v - val('m') - val('v'))) : share; a.dispatchEvent(new Event('input', {bubbles: true})); auto = false; };
-  a.addEventListener('input', () => { if (!auto) a.dataset.typed = '1'; });
-  box.addEventListener('change', e => { const c = e.target.closest('.ajl-h input'); if (c) { const k = c.id.slice(idp.length + 1, -2); $('#' + idp + '_' + k + 'f').style.display = c.checked ? '' : 'none'; c.closest('.ajl').classList.toggle('on', c.checked); if (k !== '') fill(); } tot(); });
-  box.addEventListener('input', e => { if (e.target.id === idp + '_mamt' || e.target.id === idp + '_vamt') fill(); tot(); });
-  if (d) d.addEventListener('input', () => { fill(); tot(); });
+  box.addEventListener('change', e => { const c = e.target.closest('.ajl-h input'); if (c) { const k = c.id.slice(idp.length + 1, -2); $('#' + idp + '_' + k + 'f').style.display = c.checked ? '' : 'none'; c.closest('.ajl').classList.toggle('on', c.checked); } tot(); });
+  box.addEventListener('input', tot);
+  if (d) { d.addEventListener('input', tot); d.addEventListener('dp-total', tot); } // dp-total: the DP total changed (parts of the DP)
   tot();
+};
+// "How the client paid this DP" (owner, Dec 31 2026): besides the main amount, the client can give separate parts —
+// a land share cheque in Anjanee's name, a maintenance cheque, a UPI / online transfer — each typed by hand with its own
+// amount, date and details (nothing filled in from the DP). Each ticked part is saved as its own DP payment (`dpPart`),
+// so it counts in Paid till now. Ids: <idp>_<k>on / _<k>f / _<k>amt / _<k>date …, k = l (land share), m (maintenance), u (UPI).
+const DP_PARTS = {l: 'Land share cheque', m: 'Maintenance cheque', u: 'UPI / Online'};
+const dpPartsBox = idp => {
+  const chq = k => `<div class="ajg"><label>Amount (₹)<input id="${idp}_${k}amt" ${AMT_ATTR} placeholder="Type the amount"></label><label>Date<input id="${idp}_${k}date" type="date" value="${today()}"></label>
+    <label>Cheque no.<input id="${idp}_${k}chq" inputmode="numeric" maxlength="12" placeholder="e.g. 004512"></label><label>Bank<input id="${idp}_${k}bank" placeholder="Drawn on which bank"></label></div>`;
+  return `<div class="anjbox" id="${idp}_box"><div class="anjbox-h"><b>Other parts of this DP</b><small>When the client pays the DP in parts, tick each part and fill in its own amount and details. Each is saved as its own DP payment.</small></div>
+  ${ajLine(idp, 'l', false, 'Land share cheque', `Client's cheque in the name of ${esc(ANJ_NAME)}`, chq('l'))}
+  ${ajLine(idp, 'm', false, 'Maintenance cheque', `Client's cheque for maintenance (${inr(anjMaintDefault())} per plot)`, chq('m'))}
+  ${ajLine(idp, 'u', false, 'UPI / Online received', 'A UPI or online transfer from the client', `<div class="ajg"><label>Amount (₹)<input id="${idp}_uamt" ${AMT_ATTR} placeholder="Type the amount"></label><label>Date<input id="${idp}_udate" type="date" value="${today()}"></label>
+    <label>Transaction ID / UTR<input id="${idp}_uref" placeholder="From the UPI app or bank SMS"></label><label>UPI ID / paid from<input id="${idp}_uname" placeholder="e.g. name@okhdfc"></label></div>`)}
+  <div class="ajtot" id="${idp}_tot"></div></div>`;
+};
+const dpPartsRead = idp => {
+  if (!$('#' + idp + '_box')) return [];
+  const on = k => $('#' + idp + '_' + k + 'on').checked, v = id => ($('#' + idp + '_' + id).value || '').trim();
+  const out = [];
+  for (const k of ['l', 'm', 'u']) { if (!on(k)) continue;
+    const amount = Number(v(k + 'amt')), date = v(k + 'date');
+    if (!(amount > 0)) return {error: `Enter the amount of the ${DP_PARTS[k].toLowerCase()} (or untick it).`};
+    if (!date) return {error: `Enter the date of the ${DP_PARTS[k].toLowerCase()}.`};
+    out.push(k === 'u' ? {part: DP_PARTS.u, amount, date, mode: 'UPI / Online', det: {payRef: v('uref') || null, payName: v('uname') || null}}
+      : {part: DP_PARTS[k], amount, date, mode: 'Cheque', det: {payName: ANJ_NAME, payRef: v(k + 'chq') || null, payBank: v(k + 'bank') || null}}); }
+  return out;
+};
+// the parts' toggles and the DP total line (main amount + ticked parts); main = the main amount box
+const dpPartsWire = (idp, main) => {
+  const box = $('#' + idp + '_box'), m = $(main); if (!box) return;
+  const tot = () => { const parts = ['l', 'm', 'u'].filter(k => $('#' + idp + '_' + k + 'on').checked).reduce((a, k) => a + (Number($('#' + idp + '_' + k + 'amt').value) || 0), 0), all = (Number(m.value) || 0) + parts;
+    m.dataset.total = all; $('#' + idp + '_tot').innerHTML = parts ? `<span>DP total: <b>${inr(all)}</b></span><span class="muted">${inr(Number(m.value) || 0)} main amount + ${inr(parts)} in parts</span>` : '<span class="muted">No other parts.</span>';
+    m.dispatchEvent(new Event('dp-total')); };
+  box.addEventListener('change', e => { const c = e.target.closest('.ajl-h input'); if (c) { const k = c.id.slice(idp.length + 1, -2); $('#' + idp + '_' + k + 'f').style.display = c.checked ? '' : 'none'; c.closest('.ajl').classList.toggle('on', c.checked); } tot(); });
+  box.addEventListener('input', tot); m.addEventListener('input', tot); tot();
 };
 // reads the panel: null (nothing ticked), {error}, or {rid, rsr, lines: [...]} (one Land & legal payment per line)
 const anjDpRead = (idp, dpAmount) => {
