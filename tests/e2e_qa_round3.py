@@ -45,14 +45,14 @@ with sync_playwright() as p:
     # BUG-004
     ok(q(f"clientById['{cid}'].docStatus") == 'MOU not done', 'after booking: Document status MOU not done')
     a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200)
-    a.click('.moub >> xpath=preceding-sibling::div[contains(@class,"psub")][1] >> .pen'); a.wait_for_timeout(300)
-    q(f"(i => {{ i.value = '2026-12-04'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})({lab('MOU date')}.querySelector('input'))"); a.click('[data-dlgok]'); a.wait_for_timeout(1200); reload(h)
+    a.click(f'[data-mouedit="{bid}"]'); a.wait_for_timeout(300)
+    q("(i => { i.value = '2026-12-04'; i.dispatchEvent(new Event('input', {bubbles: true})); })(document.querySelector('#mc_date'))"); a.fill('#mc_n', '12'); a.click('[data-dlgok]'); a.wait_for_timeout(1500); reload(h)
     ok(q(f"clientById['{cid}'].docStatus") == 'MOU done' and stat('Document status').strip().split('\n')[0] == 'MOU done', 'filling in the MOU date sets Document status to MOU done')
     q(f"clientSel['{cid}'] = '{A}'; render()"); a.wait_for_timeout(300)
     ok("can no longer be lapsed: the mou is done" in a.inner_text('#view').lower(), 'and the folder says the plot can no longer be lapsed — the two agree')
     go('#/history'); ok('MOU done' in a.inner_text('#view'), 'the Document status change is in Edit history')
     go(h); q(f"clientSel['{cid}'] = '{A}'; render()"); a.wait_for_timeout(300); a.click('.moub [data-mouopt]'); a.wait_for_timeout(1200); reload(h)
-    ok(q(f"clientById['{cid}'].docStatus") == 'MOU not done' and q(f"canLapse(clientById['{cid}'], bookingById['{bid}'])"), 'switching the MOU off puts Document status back to MOU not done, and the plot can be lapsed again')
+    ok(q(f"clientById['{cid}'].docStatus") == 'MOU done' and q(f"bookingById['{bid}'].mouOpted") == 'Opted', 'with an MOU sheet the switch stays on and Document status stays MOU done')
     # BUG-006 / BUG-017
     ok('Company' in q("OPTS.incAgents") and not any('ratik' in x for x in q("OPTS.incAgents")), 'Company is in the incentive agent list (Pratik still not)')
     go('#/incentives'); a.click('[data-addinc]'); a.wait_for_timeout(300); a.select_option('#ni_bk', index=1); a.wait_for_timeout(200)

@@ -15,7 +15,7 @@ with sync_playwright() as p:
     q(f"location.hash = '#/client/{info['cid']}'"); pg.wait_for_timeout(300)
     if pg.locator(f'[data-csel="{info["plot"]}"]').count(): pg.click(f'[data-csel="{info["plot"]}"]'); pg.wait_for_timeout(200)
     if info['opted'] != 'Opted': pg.click(f'[data-mouopt="{info["bid"]}"]'); pg.wait_for_timeout(900)
-    pg.click(f'[data-moucreate="{info["bid"]}"]'); pg.wait_for_selector('#mc_amt')
+    pg.click(f'[data-mouedit="{info["bid"]}"]'); pg.wait_for_selector('#mc_amt')
     pg.fill('#mc_n', '12'); pg.fill('#mc_m', '9999.6'); box('#mc_due', '2026-01-10'); pg.click('[data-dlgok]'); pg.wait_for_timeout(1500)
     mid = q(f"mouOfBooking('{info['bid']}').id")
     ok(q(f"IDX.mou['{mid}'].plan.every(r => Number.isInteger(r.amount)) && IDX.mou['{mid}'].plan[0].amount === 10000"), 'a typed EMI of 9,999.6 is saved as ₹10,000 (whole rupees)')

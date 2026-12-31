@@ -25,7 +25,7 @@ with sync_playwright() as p:
     ok(len(grids) == 1 and grids[0] == ['Hold date', 'Hold amount', 'Hold mode', 'Hold note', 'Booking date', 'Booking amount', 'Booking mode', 'DP date', 'DP amount', 'DP mode'], 'left side rows: hold · booking · DP; no cheque row while there is no cheque booking (%s)' % grids)
     right = q("[...document.querySelectorAll('.pcols > div:last-child .psub')].map(x => x.textContent.trim())")
     rgrid = q("[...[...document.querySelectorAll('.pcols > div:last-child .grid2.g3')].pop().querySelectorAll('.kv small')].map(s => s.textContent)")
-    ok(right == ['MOU and dastavej', 'Refund', 'Loan'] and rgrid == ['Loan', 'Loan amount', 'EMI'], 'right side: MOU and dastavej, then Refund, then Loan — separate sections (%s / %s)' % (right, rgrid))
+    ok(right == ['MOU', 'Dastavej', 'Refund', 'Loan'] and rgrid == ['Loan', 'Loan amount', 'EMI'], 'right side: MOU, Dastavej, then Refund, then Loan — separate sections (%s / %s)' % (right, rgrid))
     ok(q("document.querySelector('.pcols').closest('.card').querySelector(':scope > h2 .pen')") is None, 'no stray pencil next to the plot title')
     ok(q("getComputedStyle(document.querySelector('.grid2.g3')).gridTemplateColumns.split(' ').length") == 3, 'rows are 3 columns wide')
     ok(q("!!document.querySelector('.pcols > div:last-child .psub') && document.querySelector('.pcols > div:last-child .psub').textContent.includes('MOU')"), 'MOU and dastavej sit on the right side')
