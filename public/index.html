@@ -2543,9 +2543,10 @@ const anjEntry = (a, date, pid, cid) => ({id: a.id, kind: a.kind || 'land', paid
 const anjEntries = (anj, no, date, pid, cid, owner) => (anj.lines || [anj]).forEach(a => addAnjPay(no, anjEntry(a, date, pid, cid), anj.rid, anj.rsr, owner));
 // client folder, under the DP row of a Booked plot: what was paid to Anjanee for this plot (from this client's DP and in all)
 const anjRow = b => {
-  if (!b || !isConvertedBooking(b) || !b.plot || ME.role === 'Agent') return '';
+  // owner, Jan 2027: always shown for every booked or on-hold plot (it used to hide when the plot had no Sold plots
+  // register record and no DP payment yet — e.g. old-sheet folders whose DP was typed on the booking)
+  if (!b || !isActiveBooking(b) || !b.plot || ME.role === 'Agent') return '';
   const l = landReg(b.plot), dps = D.payments.filter(p => p.dpOf === b.id && received(p)), outs = dps.flatMap(p => anjOfPay(p.id)), hasDp = dps.length;
-  if (!l && !hasDp) return '';
   // one card for everything paid out of the DP (owner, Dec 2026: land share, maintenance and vakil fees "in one proper
   // way"): Land share (cheque to Anjanee) · Maintenance (cheque to Anjanee) · Vakil fees, then what came from this DP
   const due = anjTotalDue(l), paid = (l && l.anjaneePaid) || 0, rem = Math.max(0, anjRemaining(l)), pct = due > 0 ? Math.min(100, Math.round(paid / due * 100)) : 0;
@@ -2565,7 +2566,7 @@ const anjRow = b => {
       <div class="anj-t"><div class="anj-th"><span>Vakil fees</span>${vPays.length ? badge(vPays.length === 1 ? '1 payment' : vPays.length + ' payments', 'b-sold') : badge('None yet', 'b-none')}</div><b>${inr(vPaid)}</b>
         <small>${vPays.length ? vPays.map(p => esc(p.paidTo || 'Vakil') + (p.note && p.note !== 'Vakil fees' ? ' · ' + esc(p.note) : '') + (p.mode ? ' · ' + esc(p.mode) : '')).join('<br>') : 'Lawyer\'s fees for the documents'}</small></div>
     </div>
-    <div class="anj-f"><span class="muted">${outs.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid out of this client's DP (${[...new Set(outs.map(p => fd(p.date)))].join(', ')})` : hasDp ? 'Nothing paid out of this DP yet' : 'No DP received yet'}</span><a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
+    <div class="anj-f"><span class="muted">${outs.length ? `<b style="color:var(--ink)">${inr(fromDp)}</b> paid out of this client's DP (${[...new Set(outs.map(p => fd(p.date)))].join(', ')})` : hasDp ? 'Nothing paid out of this DP yet' : +b.dpAmount > 0 ? `DP ${inr(b.dpAmount)} typed on the booking (old sheet) — add it with "+ Add DP" to pay out of it here` : 'No DP received yet'}</span><a class="anj-l" data-go="#/partner">Land &amp; legal payments ›</a></div></div>`;
 };
 // "+ Pay from DP" on the client folder: the same "Paid out of this DP" panel as the DP form, for a DP already saved
 function dpOutDlg(bid) {
