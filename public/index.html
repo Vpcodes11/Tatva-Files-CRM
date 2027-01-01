@@ -572,12 +572,59 @@ const mapStep = s => ({...s.data, type: s.type, at: s.at, role: s.role, user: s.
 let store = {edits: LOG.edits.map(mapEdit), flows: LOG.steps.map(mapStep), added: {visits: [], expenses: []}, role: ME.role};
 let myVersion = LOG.version;
 let LOADED_AT = null; // server time of the data this page shows (sent with every save; see apiOps)
+let opsInFlight = 0;
 async function sendOps(ops) {
-  const r = await api('/api/ops', {body: {ops, since: LOADED_AT}});
+  let r; opsInFlight++;
+  try { r = await api('/api/ops', {body: {ops, since: LOADED_AT}}); } finally { opsInFlight--; }
   myVersion = Math.max(myVersion, r.version);
   Object.entries(r.sr || {}).forEach(([k, sr]) => { const [coll, id] = k.split('|'); const o = IDX[coll] && IDX[coll][id]; if (o) o.sr = sr; });
   (r.edits || []).forEach(e => store.edits.push(mapEdit(e)));
+  // Document status follows the folder by itself: after a save, check the clients it touched (after the screen has
+  // applied the change, hence the timeout). A client whose Document status was just chosen by hand is left alone.
+  const cids = docTouched(ops); if (cids.length) setTimeout(() => autoDocSync(cids), 0);
   return r;
+}
+// ---------- Document status moves forward by itself (owner, Jan 2027: "it is not changing automatically") ----------
+// Booked → MOU not done · MOU on with a date / number / MOU sheet → MOU done · Date of dastavej or Actual Dastavej Date →
+// Dastavej Ready at Office (Loan Case when a loan is availed) · Dastavej delivery date → Dastavej Delivered.
+// Several booked plots: the least advanced one decides. It only ever moves FORWARD (a stage chosen by hand, like a
+// Draft stage, is kept until the facts go past it) and never touches "Without dastavej".
+const DOC_RANK = {'mou not done': 0, 'mou done': 1, 'dastavej draft': 2, 'dastavej draft at naroda office': 3, 'dastavej ready at office': 4, 'dastavej ready at office (loan case)': 4,
+  'dastavej pending at office': 4, 'dastavej done': 5, 'dastavej delivered': 6, 'dastavej done & sent': 6};
+const docRank = st => !st ? -1 : DOC_RANK[String(st).trim().toLowerCase()] ?? null; // null = "Without dastavej" / unknown: never changed
+const loanAvailed = b => /avail/i.test(b.loan || '') && !/not/i.test(b.loan || '');
+function plotDocStage(c, b) {
+  const dv = plotOwner[b.plot] === c.id ? D.dastavej[b.plot] : null;
+  if (dv && dv.deliveryDate) return 'Dastavej Delivered';
+  if (dv && (dv.actualDate || dv.date)) return loanAvailed(b) ? 'Dastavej Ready at Office (Loan Case)' : 'Dastavej Ready at Office';
+  if (mouDone(b) || (b.mouOpted === 'Opted' && mouOfBooking(b.id))) return 'MOU done';
+  return 'MOU not done';
+}
+function autoDocStage(c) {
+  const st = c.bookings.map(id => bookingById[id]).filter(b => b && isConvertedBooking(b) && b.plot && plotOwner[b.plot] === c.id).map(b => plotDocStage(c, b));
+  return st.length ? st.reduce((lo, x) => docRank(x) < docRank(lo) ? x : lo) : null;
+}
+function docTouched(ops) {
+  const manual = new Set(ops.filter(o => o.coll === 'clients' && o.field === 'docStatus').map(o => o.id)), out = new Set();
+  ops.forEach(o => {
+    const id = o.coll === 'clients' ? o.id : o.coll === 'bookings' ? ((bookingById[o.id] || {}).cid || (D.clients.find(c => c.bookings.includes(o.id)) || {}).id)
+      : ['dastavej', 'plotOwners', 'plots'].includes(o.coll) ? plotOwner[o.id] : o.coll === 'mou' ? ((IDX.mou || {})[o.id] || (o.data || {})).cid : null;
+    if (id && !manual.has(id)) out.add(id);
+  });
+  return [...out];
+}
+let docSyncing = false;
+function autoDocSync(cids) {
+  if (!ME || ME.role === 'Agent' || docSyncing) return;
+  if (opsInFlight) { setTimeout(() => autoDocSync(cids), 300); return; } // another save is on its way: check once it is done
+  const list = cids.map(id => clientById[id]).filter(Boolean).map(c => [c, autoDocStage(c)])
+    .filter(([c, st]) => st && docRank(c.docStatus) != null && docRank(st) > docRank(c.docStatus));
+  if (!list.length) return;
+  const ops = list.map(([c, st]) => ({op: 'patch', coll: 'clients', id: c.id, field: 'docStatus', value: st, label: describe('clients', c) + ' · set by the CRM'}));
+  const stamp = docStamps(list, ops); docSyncing = true;
+  sendOps(ops).then(() => { list.forEach(([c, st]) => { setF('clients', c, 'docStatus', st); editedSet.add('clients|' + c.id + '|docStatus'); }); stamp(); docSyncing = false; render();
+    toast(list.length === 1 ? 'Document status: ' + list[0][1] : 'Document status updated for ' + list.length + ' clients'); })
+    .catch(e => { docSyncing = false; toast(e.message); });
 }
 // Records a step (hold, booking, ...) that changes several records at once: we change them here, then send every changed record.
 const TRACK = ['visits', 'clients', 'bookings', 'payments', 'expenses', 'notes', 'incentives', 'landowners', 'mou'];
