@@ -17,7 +17,7 @@ with sync_playwright() as p:
     fin, paid = q(f"[plotFinalBase(clientById['{cid}'], '{pn}'), clientPaid(clientById['{cid}'], '{pn}')]")
     left = round(fin - paid)
     go(f'#/client/{cid}'); q(f"clientSel['{cid}'] = '{pn}'; render()"); a.wait_for_timeout(300)
-    ok(stat('Remaining on final amount') == left and stat('Remaining after MOU') == left, f'two remaining balances, both {left} before any increase')
+    ok(stat('Remaining after MOU') == left and stat('Remaining on final amount') is None, f'one remaining balance "Remaining after MOU" = {left}; no "Remaining on final amount" (owner, Jan 2027: it repeated itself)')
     btn = a.locator(f'.psub [data-mouedit="{bid}"]')
     ok(btn.count() == 1 and btn.inner_text().strip() == 'Edit / create MOU' and a.locator('.psub .pen.pen-big').count() == 0, 'the MOU heading has one "Edit / create MOU" button (no pencil)')
     ok(str(left) == q("(() => { const k = [...document.querySelectorAll('.moub .kv')].find(k => k.querySelector('small').textContent === 'MOU amount'); return k.querySelector(':scope > div').textContent.replace(/[^0-9]/g, ''); })()"), 'MOU amount (no sheet yet) is worked out: final − paid')
@@ -44,8 +44,8 @@ with sync_playwright() as p:
     ok(k['total'] == left + 50000 and k['planned'] == k['total'], f"increase by admin: MOU total {k['total']} and the months add up to it")
     ok('months add up to' not in a.inner_text('#view'), 'no "months don\'t match" warning on the sheet')
     go(f'#/client/{cid}'); q(f"clientSel['{cid}'] = '{pn}'; render()"); a.wait_for_timeout(300)
-    ok(stat('Total after MOU') == fin + 50000 and stat('Remaining after MOU') == k['remaining'] and stat('Remaining on final amount') == left - 99891,
-       f"folder: Total after MOU {stat('Total after MOU')}, Remaining after MOU {stat('Remaining after MOU')} (= MOU remaining), Remaining on final {stat('Remaining on final amount')}")
+    ok(stat('Total after MOU') == fin + 50000 and stat('Remaining after MOU') == k['remaining'],
+       f"folder: Total after MOU {stat('Total after MOU')}, Remaining after MOU {stat('Remaining after MOU')} (= MOU remaining)")
     q(f"bookingById['{bid}'].finalAmount = {fin} + 100000; render()"); a.wait_for_timeout(300)  # final amount changed (not saved)
     k = q(f"mouCalc(IDX.mou['{mid}'])")
     ok(k['base'] == left + 100000 and k['planned'] == k['total'], 'a new final amount changes the MOU amount by itself, and the months still add up')

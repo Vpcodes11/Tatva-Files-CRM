@@ -83,7 +83,7 @@ with sync_playwright() as p:
     rem = q(f"inr({base} + 25000 - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")
     ok(st.get('Remaining after MOU', '').startswith(rem), 'Remaining after MOU = Total after MOU − Paid till now (%s)' % st.get('Remaining after MOU'))
     rem0 = q(f"inr({base} - clientPaid(clientById['{info['cid']}'], '{info['plot']}'))")
-    ok(st.get('Remaining on final amount', '').startswith(rem0), 'Remaining on final amount = Final amount − Paid till now (%s)' % st.get('Remaining on final amount'))
+    ok('Remaining on final amount' not in st, 'no "Remaining on final amount" block (removed: it repeated itself)')
     pg.click(f'[data-mouopt="{info["bid"]}"]'); pg.wait_for_timeout(600)
     ok(q(f"bookingById['{info['bid']}'].mouOpted") == 'Opted' and 'MOU sheet' in pg.inner_text('#toastBox'), 'the MOU switch cannot be turned off while the plot has an MOU sheet')
     # MOU dues list
