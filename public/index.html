@@ -1914,15 +1914,22 @@ V.client = id => {
     // owner, Dec 31 2026: one "Edit / create MOU" form for everything (no pencil, no separate create / edit-plan forms)
     const mouBtn = b && mOn && isConvertedBooking(b) && ROLE() !== 'Agent' ? `<button class="btn small primary mouedit" type="button" data-mouedit="${esc(b.id)}">Edit / create MOU</button>` : '';
     const pv = v => v == null || v === '' ? '<span class="muted">—</span>' : esc(v);
+    const varPlan = !!b && /variable/i.test(b.mouPlan || '');
+    const varAmt = !b ? null : ms ? mk.total : mouAutoAmount(c, b.plot, null) != null ? mouAutoAmount(c, b.plot, null) : +b.mouAmount > 0 ? +b.mouAmount : null;
+    const varGot = ms ? mk.got : +b.mouReceived > 0 ? +b.mouReceived : 0;
+    const varCells = () => [cell('MOU amount', varAmt != null ? inr(varAmt) + (ms && mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increase by admin ${inr(mk.incTotal)}</div>` : '') : pv(null), !mOn),
+      cell('Received till now', `<b style="color:var(--sold)">${inr(varGot)}</b>`, !mOn),
+      cell('Remaining', varAmt != null ? `<b${varAmt - varGot > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, varAmt - varGot))}</b>` : pv(null), !mOn),
+      `<div class="mou2">${cell('Payments', '<span class="muted" style="font-size:13px">Paid in batches · no monthly plan, no due dates</span>', !mOn)}${cell('MOU sheet', sheetCell)}</div>`];
     const mou = b || d ? `${b ? `<div class="psub">MOU${mouBtn}</div>` : ''}<div class="grid2 g3 moub">${b ? [
         cell('MOU', `<button type="button" class="tgl${mOn ? ' on' : ''}" data-mouopt="${esc(b.id)}" title="${mOn ? 'MOU opted · click to turn off' : 'Click to turn MOU on'}"><i></i>${mOn ? 'Opted' : 'Not opted'}</button>` + (mOn ? '' : '<div class="muted" style="font-size:12px;margin-top:3px">Turn on to fill in the MOU details</div>')),
         cell('MOU date', b.mouDate ? fd(b.mouDate) : pv(null), !mOn),
         cell('MOU plan', pv(b.mouPlan), !mOn),
-        ...(ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increase by admin ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
+        ...(varPlan ? varCells() : ms ? [cell('MOU start date', fd(sheetStart)), cell('MOU amount', inr(mk.total) + (mk.incTotal ? `<div class="muted" style="font-size:12px;font-weight:400">incl. increase by admin ${inr(mk.incTotal)}</div>` : '')), cell('MOU tenure', `${mk.months} months <span class="muted">· ${mk.paidMonths} paid</span>`),
             cell('Monthly EMI', inr(ms.monthly)), cell('Received till now', `<b style="color:var(--sold)">${inr(mk.got)}</b>`), cell('Remaining', `<b${mk.remaining > 0 ? ' style="color:var(--lapsed)"' : ''}>${inr(Math.max(0, mk.remaining))}</b>`)]
           : [cell('MOU start date', b.mouStart ? fd(b.mouStart) : pv(null), !mOn), cell('MOU amount', mouAutoAmount(c, b.plot, null) != null ? inr(mouAutoAmount(c, b.plot, null)) : +b.mouAmount > 0 ? inr(b.mouAmount) : pv(null), !mOn), cell('MOU tenure', pv(b.mouTenure), !mOn),
             cell('Monthly EMI', +b.mouEmi > 0 ? inr(b.mouEmi) : pv(null), !mOn), cell('Received till now', +b.mouReceived > 0 ? inr(b.mouReceived) : pv(null), !mOn), cell('Remaining', +b.mouRemaining > 0 ? inr(b.mouRemaining) : pv(null), !mOn)]),
-        `<div class="mou2">${cell('Next due', nextDue, !mOn && !ms)}${cell('MOU sheet', sheetCell)}</div>`].join('') : ''}
+        ...(varPlan ? [] : [`<div class="mou2">${cell('Next due', nextDue, !mOn && !ms)}${cell('MOU sheet', sheetCell)}</div>`])].join('') : ''}
       </div><div class="psub">Dastavej</div><div class="grid2 g3 dvb"><div class="dvrow">${cell('Date of dastavej', d ? ed('dastavej', d, 'date', 'date') : '—')}${cell('Actual Dastavej Date', d ? ed('dastavej', d, 'actualDate', 'date') : '—')}${cell('Dastavej delivery date', d ? ed('dastavej', d, 'deliveryDate', 'date') : '—')}${cell('Name on dastavej', d ? ed('dastavej', d, 'client') : '—')}</div></div>${!d && b && isConvertedBooking(b) && owned.includes(p) ? `<button class="btn small" style="margin:6px 0 10px" data-mkrec="dastavej|${esc(p)}|${esc(id)}">+ Add dastavej details</button>` : ''}` : '';
     return `<div class="card"><h2>Plot ${esc(p)} ${b ? ed('bookings', b, 'outcome', 'select', 'outcome', `<span class="badge ${isConvertedBooking(b) ? 'b-sold' : hold ? 'b-hold' : 'b-lapsed'}">${val(outcomeLabel(b))}</span>`) : ''}<span class="src">${pl && pl.area ? pl.area + ' sq yd' : ''}${b ? ' · booking Sr. ' + b.sr : ''}</span></h2>
     ${hold ? `<div class="acts"><span>This plot is on hold since ${fd(b.holdDate)}.${dpEntries(b).length ? ' DP paid: ' + inr(dpTotal(b)) + '.' : ''}</span><button class="btn primary small" data-flow="book" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Booked</button>${canLapse(c, b) ? `<button class="btn small" data-flow="lapse" data-bid="${esc(b.id)}" data-cid="${esc(id)}">Lapsed</button>` : ''}</div>` : ''}
@@ -2029,11 +2036,21 @@ function mouAutoAmount(c, pn, m) {
   return Math.max(0, Math.round(fin - (clientPaid(c, pn) - inMou)));
 }
 const mouBase = m => { const a = mouAutoAmount(mouClient(m), m.plot, m); return a != null ? a : Math.round(+m.amount || 0); };
+// owner, Jan 2027: a "Variable payment" MOU is paid in batches, not month by month: no monthly plan, no amount to be
+// paid per month, no due dates, no outstanding per month — only the payments and one Remaining amount.
+const mouVariable = m => /variable/i.test(((m && bookingById[m.bid]) || {}).mouPlan || '');
 function mouCalc(m) {
   const today = todayISO(), pays = mouPays(m).filter(received), R = v => Math.round(+v || 0);
   const incs = m.incs || [], incTotal = incs.reduce((a, x) => a + R(x.amount), 0);
   const base = mouBase(m), total = base + incTotal;
   const got = pays.reduce((a, p) => a + R(p.amount), 0);
+  if (mouVariable(m)) {
+    let left = total; // each batch in date order, with what is still to pay after it
+    const batches = pays.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.sr || 0) - (b.sr || 0))
+      .map((p, i) => { left -= R(p.amount); return {n: i + 1, pay: p, date: p.date, amount: R(p.amount), after: left}; });
+    return {variable: true, base, total, incTotal, got, remaining: total - got, ahead: Math.max(0, got - total), rows: [], batches, planned: total, paidMonths: 0, months: 0,
+      next: null, overdue: {n: 0, amount: 0}};
+  }
   // the months always add up to the MOU total: the difference (amount worked out again, an increase) goes to the last
   // month(s); a smaller total takes it off the last months first
   const amts = (m.plan || []).map(r => R(r.amount)); let diff = total - amts.reduce((a, x) => a + x, 0);
@@ -2063,6 +2080,7 @@ const mouClient = m => clientById[m.cid] || null;
 V.mou = id => {
   const m = IDX.mou && IDX.mou[id]; if (!m) return '<h1>MOU sheet not found</h1>';
   const c = mouClient(m), k = mouCalc(m), cols = mouCols(m);
+  if (k.variable) return mouVariablePage(m, c, k);
   const custom = m.custom || [];
   const colDefs = [];
   const add = (key, def) => { if (cols.includes(key)) colDefs.push(def); };
@@ -2099,22 +2117,79 @@ V.mou = id => {
     <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">Price inflation <span class="muted" style="font-weight:400">· entered by the office in Edit / create MOU, never automatic</span></h2></div>${incT}`;
 };
 
+function mouVariablePage(m, c, k) {
+  const canEd = ROLE() !== 'Agent';
+  const t = tbl('moub-' + m.id, [
+    {k: 'n', label: 'Payment', type: 'num', get: x => x.n},
+    {k: 'date', label: 'Received date', type: 'date', get: x => x.date},
+    {k: 'amount', label: 'Received amount', type: 'money', get: x => x.amount},
+    {k: 'mode', label: 'Mode', get: x => x.pay.mode || null},
+    {k: 'det', label: 'Details', nofilter: true, get: x => DETAIL_FIELDS.map(f => x.pay[f]).filter(Boolean).join(' · ') || null},
+    {k: 'ver', label: 'Verified by', get: x => x.pay.verifiedBy || null},
+    {k: 'ac', label: 'A/c credited', get: x => x.pay.acCredited || null},
+    {k: 'note', label: 'Note', nofilter: true, get: x => x.pay.note || null},
+    {k: 'after', label: 'Remaining after this', type: 'money', get: x => Math.max(0, x.after), cell: x => x.after < 0 ? `<span class="muted">Paid ahead ${inr(-x.after)}</span>` : inr(x.after)},
+    ...(canEd ? [{k: 'act', label: '', nofilter: true, get: () => null, cell: x => `<button class="btn small" type="button" data-moubatch="${esc(m.id)}|${esc(x.pay.id)}">Edit</button>`}] : [])
+  ], k.batches.slice().reverse(), {noun: 'payments', title: 'MOU ' + (c ? c.name : '') + ' plot ' + m.plot, totals: ['amount']});
+  const incT = (m.incs || []).length ? tbl('mouinc-' + m.id, [
+    {k: 'date', label: 'Date', type: 'date', get: x => x.date}, {k: 'amount', label: 'Increase', type: 'money', get: x => +x.amount || 0},
+    {k: 'reason', label: 'Reason', nofilter: true, get: x => x.reason || null}, {k: 'by', label: 'Entered by', get: x => x.by || null},
+    {k: 'act', label: '', nofilter: true, get: () => null, cell: x => x.id ? `<button class="btn small" type="button" data-mouincdel="${esc(m.id)}|${esc(x.id)}">Remove</button>` : ''}],
+    m.incs.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), {noun: 'increases', totals: ['amount']}).html : '<p class="muted" style="margin:0">No price inflation. The CRM never adds one by itself — the office types it in Edit / create MOU after agreeing it with the client.</p>';
+  const stat = (l, v, extra = '') => `<div class="stat"><small>${l}</small><div${extra}>${v}</div></div>`;
+  return crumbs([['Files'], ['Clients', '#/clients'], [c ? c.name : 'Client', c ? '#/client/' + c.id : null], ['MOU sheet']]) +
+    `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px"><div style="min-width:0;flex:1 1 320px"><h1>MOU sheet · Plot ${esc(m.plot)} <span class="badge b-hold" style="vertical-align:4px">Variable payment</span></h1>
+    <div class="sub cmeta"><div class="mi"><small>Client</small><b>${c ? `<a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)}</a>` : '—'}</b></div><div class="mi"><small>MOU amount</small><b title="Final amount − paid outside the MOU (worked out)">${inr(k.base)}</b></div><div class="mi"><small>Payment plan</small><b>Paid in batches · no monthly plan, no due dates</b></div></div></div>
+    <div class="row" style="gap:8px">${canEd ? `<button class="btn" type="button" data-mouedit="${esc(m.bid)}">Edit / create MOU</button>${k.remaining > 0 ? `<button class="btn primary" type="button" data-moubatch="${esc(m.id)}|">+ Enter payment</button>` : ''}` : ''}</div></div>
+    <div class="stats">${stat('MOU total', inr(k.total))}${k.incTotal ? stat('Increase (by admin)', inr(k.incTotal)) : ''}${stat('Received', inr(k.got), ' style="color:var(--sold)"')}${stat(k.ahead ? 'Paid ahead' : 'Remaining', inr(k.ahead || Math.max(0, k.remaining)), k.remaining > 0 ? ' style="color:var(--lapsed)"' : ' style="color:var(--sold)"')}</div>
+    ${k.batches.length ? t.html : '<p class="muted">No payment received yet. Use "+ Enter payment" each time the client pays a batch.</p>'}
+    <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h2 style="font-size:15px;margin:0">Price inflation <span class="muted" style="font-weight:400">· entered by the office in Edit / create MOU, never automatic</span></h2></div>${incT}`;
+}
+// a payment (batch) of a variable MOU: amount, date, verified by, account, mode + proof, note
+function mouBatchDlg(mid, pid) {
+  if (!USERS && ME.role !== 'Agent') { api('/api/users').then(r => { USERS = r.users; mouBatchDlg(mid, pid); }).catch(e => toast(e.message)); return; }
+  const m = IDX.mou[mid]; if (!m) return; const c = mouClient(m), k = mouCalc(m);
+  const pay = pid ? mouPays(m).find(p => p.id === pid) : null; if (pid && !pay) return;
+  const ac = pay && pay.acCredited, acOther = ac && !AC_NAMES.includes(ac), ver = verifierNames();
+  const left = Math.max(0, k.remaining + (pay ? Math.round(+pay.amount || 0) : 0));
+  openDlg((pay ? 'Edit payment' : 'Enter payment') + ' · MOU plot ' + esc(m.plot), (c ? esc(c.name) + ' · ' : '') + 'variable payment · remaining ' + inr(left), `
+    <div class="g2"><label class="hero">Received amount *<input id="mb_amt" ${AMT_ATTR} value="${pay ? Math.round(+pay.amount || 0) : ''}"><small class="muted">Remaining before this payment: ${inr(left)}</small></label><label>Received date *<input id="mb_date" type="date" value="${esc(pay ? pay.date || '' : todayISO())}"></label></div>
+    <div class="g2"><label>Verified by<select id="mb_ver"><option value="">—</option>${ver.map(x => `<option${pay && pay.verifiedBy === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <label>A/c credited<select id="mb_ac"><option value="">—</option>${AC_NAMES.map(x => `<option${ac === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other"${acOther ? ' selected' : ''}>Other</option></select><input id="mb_acx" placeholder="Account name" style="margin-top:6px${acOther ? '' : ';display:none'}" value="${esc(acOther ? ac : '')}"></label></div>
+    <div class="g2"><label>Mode${modeSel('mb_mode', pay ? normMode(pay.mode) || pay.mode : 'UPI / Online')}</label></div>
+    <label>Note<input id="mb_note" value="${esc(pay ? pay.note || '' : '')}"></label>`, 'Save payment', () => {
+      const err = x => { $('#dlg_err').textContent = x; return false; };
+      if (!datesOk()) return err('A date box holds a date that does not exist.');
+      const amt = Math.round(+$('#mb_amt').value), date = $('#mb_date').value;
+      if (!(amt > 0)) return err('Enter the received amount (more than 0).'); if (!date) return err('Enter the received date.');
+      const acv = $('#mb_ac').value === '__other' ? $('#mb_acx').value.trim() : $('#mb_ac').value;
+      const s = snap(), det = modeVals('mb_mode'); det.mode = $('#mb_mode').value;
+      const base = pay || {id: 'P' + stamp(), sr: maxSr(D.payments) + 1, row: 0, added: true, month: null, status: 'Received', clients: [m.cid], plots: [m.plot], mouOf: m.id};
+      Object.assign(base, {date, amount: amt, mode: det.mode, text: `MOU payment · plot ${m.plot}`, note: $('#mb_note').value.trim() || null, verifiedBy: $('#mb_ver').value || null, acCredited: acv || null});
+      DETAIL_FIELDS.forEach(f => { base[f] = det[f] || null; });
+      if (!pay) D.payments.push(base);
+      closeDlg(); commit(s, [{type: 'add', what: pay ? 'MOU payment changed' : 'MOU payment', label: `plot ${m.plot} · ${inr(amt)}`, cid: m.cid}], 'Payment saved');
+    });
+  setTimeout(() => { const el = $('#mb_amt'); if (el) el.addEventListener('blur', () => { if (el.value !== '' && !isNaN(+el.value)) el.value = String(Math.round(+el.value)); }); }, 0);
+  $('#mb_ac').addEventListener('change', () => { $('#mb_acx').style.display = $('#mb_ac').value === '__other' ? '' : 'none'; });
+  setTimeout(() => { if (pay) DETAIL_FIELDS.forEach(f => { const i = document.getElementById('mb_mode_' + f); if (i && pay[f]) { i.value = pay[f]; i.dispatchEvent(new Event('change', {bubbles: true})); } }); }, 0);
+}
 // MOU dues: every sheet, who is overdue or due soon — #/mous
 V.mous = () => {
   const in7 = (() => { const t = new Date(); t.setDate(t.getDate() + 7); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
   const all = D.mou.map(m => ({m, c: mouClient(m), k: mouCalc(m)}));
-  const f = mouView.f, list = all.filter(x => f === 'overdue' ? x.k.overdue.n : f === 'week' ? x.k.next && x.k.next.due && x.k.next.due <= in7 : f === 'done' ? !x.k.next : true)
+  const f = mouView.f, list = all.filter(x => f === 'overdue' ? x.k.overdue.n : f === 'week' ? x.k.next && x.k.next.due && x.k.next.due <= in7 : f === 'done' ? mouFullyPaid(x.k) : true)
     .sort((a, b) => (b.k.overdue.n - a.k.overdue.n) || String((a.k.next || {}).due || '9').localeCompare(String((b.k.next || {}).due || '9')));
   const t = tbl('mous', [
     {k: 'client', label: 'Client', get: x => x.c ? x.c.name : null, cell: x => `<b>${esc(x.c ? x.c.name : '—')}</b>`},
     {k: 'plot', label: 'Plot', get: x => x.m.plot},
-    {k: 'status', label: 'Status', order: ['Overdue', 'Due', 'Paid ahead', 'Fully paid'], get: x => mouSheetStatus(x.k), cell: x => { const st = mouSheetStatus(x.k); return `<span class="badge ${st === 'Overdue' ? 'b-lapsed' : st === 'Due' ? 'b-hold' : 'b-sold'}">${st}</span>`; }},
+    {k: 'status', label: 'Status', order: ['Overdue', 'Due', 'Remaining', 'Paid ahead', 'Fully paid'], get: x => mouSheetStatus(x.k), cell: x => { const st = mouSheetStatus(x.k); return `<span class="badge ${st === 'Overdue' ? 'b-lapsed' : st === 'Due' || st === 'Remaining' ? 'b-hold' : 'b-sold'}">${st}</span>`; }},
     {k: 'amt', label: 'MOU amount', type: 'money', get: x => x.k.base},
     {k: 'inc', label: 'Increase (admin)', type: 'money', get: x => x.k.incTotal || null},
     {k: 'total', label: 'MOU total', type: 'money', get: x => x.k.total},
     {k: 'got', label: 'Received', type: 'money', get: x => x.k.got},
     {k: 'rem', label: 'Remaining', type: 'money', get: x => Math.max(0, x.k.remaining)},
-    {k: 'paid', label: 'Months paid', get: x => `${x.k.paidMonths} of ${x.k.months}`},
+    {k: 'paid', label: 'Months paid', get: x => x.k.variable ? 'Variable · ' + x.k.batches.length + ' payment' + (x.k.batches.length === 1 ? '' : 's') : `${x.k.paidMonths} of ${x.k.months}`},
     {k: 'next', label: 'Next due', type: 'date', get: x => x.k.next ? x.k.next.due : null},
     {k: 'nextAmt', label: 'Next amount', type: 'money', get: x => x.k.next ? x.k.next.amount : null},
     {k: 'od', label: 'Overdue', type: 'money', get: x => x.k.overdue.amount || null, cell: x => x.k.overdue.n ? `<b style="color:var(--lapsed)">${inr(x.k.overdue.amount)}</b> <span class="muted">${x.k.overdue.n} month${x.k.overdue.n > 1 ? 's' : ''}</span>` : '<span class="muted">—</span>'}
@@ -2124,11 +2199,12 @@ V.mous = () => {
   const missing = noSheet.length ? `<div class="note" style="margin-top:14px"><b>MOU switched on, no sheet yet (${noSheet.length}):</b> ${noSheet.map(b => { const c = D.clients.find(x => x.bookings.includes(b.id)); return `<span style="white-space:nowrap"><a data-go="#/client/${esc(c.id)}" style="cursor:pointer;color:var(--accent)">${esc(c.name)} · plot ${esc(b.plot)}</a> <button class="btn small" type="button" data-mouedit="${esc(b.id)}">Edit / create MOU</button></span>`; }).join(' ')}</div>` : '';
   const chip = (k, l, n) => `<span class="chip${f === k ? ' on' : ''}" data-mouf="${k}">${l}${n != null ? ` <b>${n}</b>` : ''}</span>`;
   return crumbs([['Files'], ['MOU']]) + `<h1>MOU</h1><p class="sub">Every MOU sheet: who has paid, who is due this week, who is overdue. Open a row for the full month-by-month sheet. Create a sheet from the client folder (MOU switch on → "+ Create MOU sheet").</p>
-    <div class="row" style="gap:6px;margin:0 0 12px">${chip('all', 'All', all.length)}${chip('overdue', 'Overdue', all.filter(x => x.k.overdue.n).length)}${chip('week', 'Due in 7 days', all.filter(x => x.k.next && x.k.next.due && x.k.next.due <= in7).length)}${chip('done', 'Fully paid', all.filter(x => !x.k.next).length)}</div>${t.html}${missing}
+    <div class="row" style="gap:6px;margin:0 0 12px">${chip('all', 'All', all.length)}${chip('overdue', 'Overdue', all.filter(x => x.k.overdue.n).length)}${chip('week', 'Due in 7 days', all.filter(x => x.k.next && x.k.next.due && x.k.next.due <= in7).length)}${chip('done', 'Fully paid', all.filter(x => mouFullyPaid(x.k)).length)}</div>${t.html}${missing}
     <p class="muted" style="font-size:13px;margin-top:10px">An MOU increase is never added by the CRM — the office enters it as "Price inflation" in Edit / create MOU after agreeing it with the client.</p>`;
 };
 const mouView = {f: 'all'};
-const mouSheetStatus = k => k.overdue.n ? 'Overdue' : k.next ? 'Due' : k.ahead ? 'Paid ahead' : 'Fully paid';
+const mouSheetStatus = k => k.variable ? (k.remaining > 0 ? 'Remaining' : k.ahead ? 'Paid ahead' : 'Fully paid') : k.overdue.n ? 'Overdue' : k.next ? 'Due' : k.ahead ? 'Paid ahead' : 'Fully paid';
+const mouFullyPaid = k => k.variable ? k.remaining <= 0 : !k.next;
 
 // create the plan (from the client folder's MOU block)
 // "Edit / create MOU" (owner, Dec 31 2026): ONE form replaces "+ Create MOU sheet", the MOU pencil, "Edit plan" and
@@ -2148,41 +2224,45 @@ function mouEditDlg(bid) {
   const due0 = m ? ((m.plan[0] || {}).due || m.firstDue) : b.mouStart || addMonths(todayISO().slice(0, 8) + '10', 1);
   const emi0 = m ? R(m.monthly) : +b.mouEmi > 0 ? R(b.mouEmi) : '';
   const paidN = new Set(m ? mouPays(m).map(p => p.mouMonth) : []);
-  openDlg('Edit / create MOU', esc(c.name) + ' · plot ' + esc(b.plot) + (m ? ' · MOU sheet of ' + m.plan.length + ' months' : ' · no MOU sheet yet'), `
-    <p class="muted" style="margin:0">${m ? 'Saving writes the schedule again for every month that has no payment yet; months with a payment keep their date and amount.' : 'Saving creates the MOU sheet: one row per month, like your MOU Excel.'} Price inflation is never added by the CRM — type it only when the office has agreed it with the client.</p>
+  openDlg('Edit / create MOU', esc(c.name) + ' · plot ' + esc(b.plot) + (m ? (mouVariable(m) ? ' · MOU sheet · variable payment' : ' · MOU sheet of ' + m.plan.length + ' months') : ' · no MOU sheet yet'), `
+    <p class="muted" style="margin:0" id="mc_intro">${m ? 'Saving writes the schedule again for every month that has no payment yet; months with a payment keep their date and amount.' : 'Saving creates the MOU sheet: one row per month, like your MOU Excel.'} Price inflation is never added by the CRM — type it only when the office has agreed it with the client.</p>
     <div class="g2 mouedit-g">
       <label>MOU date<input id="mc_date" type="date" value="${esc(b.mouDate || '')}"></label>
-      <label>First due date *<input id="mc_due" type="date" value="${esc(due0 || '')}"><small class="muted">The MOU starts from this month</small></label>
+      <label data-fixed>First due date *<input id="mc_due" type="date" value="${esc(due0 || '')}"><small class="muted">The MOU starts from this month</small></label>
       <label>MOU plan<select id="mc_plan"><option value="">—</option>${OPTS.mouPlan.map(x => `<option${b.mouPlan === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
-      <label>MOU tenure (months) *<input id="mc_n" inputmode="numeric" value="${n0}"></label>
+      <label data-fixed>MOU tenure (months) *<input id="mc_n" inputmode="numeric" value="${n0}"></label>
       <label>Amount before MOU *<input id="mc_amt" ${AMT_ATTR} value="${before}"${autoAmt != null ? ' readonly' : ''}><small class="muted">${autoAmt != null ? `Remaining before the MOU: Final amount ${inr(fin)} − paid outside the MOU ${inr(fin - autoAmt)}` : 'No final amount yet: type it'}</small></label>
       <label>Price inflation<input id="mc_inf" ${AMT_ATTR} value="${inf0 || ''}" placeholder="0"><small class="muted">Typed by the office, never automatic</small></label>
       <label>Total MOU amount *<input id="mc_total" ${AMT_ATTR} value="${before !== '' ? before + inf0 : ''}"><small class="muted">Amount before MOU + price inflation</small></label>
-      <label>EMI (monthly) *<input id="mc_m" ${AMT_ATTR} value="${emi0}"${emi0 ? ' data-typed="1"' : ''}></label>
+      <label data-fixed>EMI (monthly) *<input id="mc_m" ${AMT_ATTR} value="${emi0}"${emi0 ? ' data-typed="1"' : ''}></label>
     </div>
     <div id="mc_sum" class="note" style="margin:0"></div>`, m ? 'Save MOU' : 'Create MOU', () => {
       const err = x => { $('#dlg_err').textContent = x; return false; };
       if (!datesOk()) return err('A date box holds a date that does not exist.');
-      const bef = R($('#mc_amt').value), inf = R($('#mc_inf').value), total = R($('#mc_total').value), n = parseInt($('#mc_n').value, 10), mo = R($('#mc_m').value), due = $('#mc_due').value;
+      // owner, Jan 2027: "Variable payment" = paid in batches — no first due date, tenure, EMI or monthly plan
+      const varP = /variable/i.test($('#mc_plan').value || '');
+      const bef = R($('#mc_amt').value), inf = R($('#mc_inf').value), total = R($('#mc_total').value), n = varP ? 0 : parseInt($('#mc_n').value, 10), mo = varP ? null : R($('#mc_m').value), due = varP ? null : $('#mc_due').value;
       if (!(bef > 0)) return err('Enter the amount before MOU.');
       if (inf < 0 || total < bef) return err('The total MOU amount can\'t be less than the amount before MOU (price inflation can\'t be below 0).');
       if (total !== bef + inf) return err('Total MOU amount must be the amount before MOU + price inflation.');
+      if (!varP) {
       if (!(n > 0 && n <= 240)) return err('Enter the MOU tenure in months (1 to 240).'); if (!due) return err('Enter the first due date (dd/mm/yy).');
       if (!(mo > 0)) return err('Enter the EMI.');
       if (n > 1 && mo * (n - 1) >= total) return err(`${n} months of ${inr(mo)} is more than the total MOU amount. Lower the EMI or the tenure.`);
+      }
       // work out the new months / inflation first (nothing is changed until everything checks out)
       let plan2 = null, incs2 = null;
       if (m) {
-        if (n < Math.max(0, ...paidN)) return err(`Month ${Math.max(...paidN)} already has a payment: keep at least ${Math.max(...paidN)} months.`);
+        if (!varP && n < Math.max(0, ...[...paidN].filter(Boolean))) return err(`Month ${Math.max(...paidN)} already has a payment: keep at least ${Math.max(...paidN)} months.`);
         // price inflation: more → one new entry for the difference; less → taken off the newest entries first
         // a new inflation counts from the first month not yet paid (it raises the Outstanding from there)
         incs2 = (m.incs || []).map(x => ({...x})); let diff = inf - incs2.reduce((a, x) => a + R(x.amount), 0); const from = (k.next && k.next.due) || todayISO();
         if (diff > 0) incs2.push({id: 'I' + stamp(), date: from, amount: diff, reason: 'Price inflation', by: ME.name, at: new Date().toISOString()});
         for (let i = incs2.length - 1; i >= 0 && diff < 0; i--) { const t = Math.min(R(incs2[i].amount), -diff); incs2[i].amount = R(incs2[i].amount) - t; diff += t; }
         incs2 = incs2.filter(x => R(x.amount) > 0);
-        const fresh = mouSchedule(total, mo, due, n);
+        const fresh = varP ? [] : mouSchedule(total, mo, due, n);
         plan2 = fresh.map((r, i) => paidN.has(i + 1) && m.plan[i] ? {...m.plan[i]} : r);
-        const open = plan2.map((r, i) => paidN.has(i + 1) && m.plan[i] ? null : i).filter(i => i != null);
+        const open = varP ? [] : plan2.map((r, i) => paidN.has(i + 1) && m.plan[i] ? null : i).filter(i => i != null);
         const kept = plan2.reduce((a, r, i) => a + (open.includes(i) ? 0 : +r.amount || 0), 0), left = total - kept;
         if (open.length && left < mo * (open.length - 1)) return err(`The months already paid come to ${inr(kept)}; what is left (${inr(Math.max(0, left))}) is less than ${open.length - 1} × ${inr(mo)}. Lower the EMI or the tenure.`);
         open.forEach((i, j) => { plan2[i].amount = j === open.length - 1 ? Math.max(0, Math.round(left - mo * (open.length - 1))) : mo; });
@@ -2195,22 +2275,27 @@ function mouEditDlg(bid) {
       const finish = () => {
       const s = snap();
       // the booking keeps the MOU details shown in the folder (MOU stays on)
-      Object.assign(b, {mouOpted: 'Opted', mouDate: vals.date, mouPlan: vals.plan, mouStart: due, mouTenure: n + ' months', mouEmi: mo}, autoAmt == null ? {mouAmount: bef} : {});
+      Object.assign(b, {mouOpted: 'Opted', mouDate: vals.date, mouPlan: vals.plan, mouStart: due || null, mouTenure: varP ? null : n + ' months', mouEmi: varP ? null : mo}, autoAmt == null ? {mouAmount: bef} : {});
       let sheet = m;
       if (!sheet) {
         sheet = {id: 'MOU' + stamp(), sr: maxSr(D.mou) + 1, added: true, cid: c.id, bid: b.id, plot: b.plot, amount: bef, monthly: mo, firstDue: due, months: n,
-          plan: mouSchedule(total, mo, due, n), incs: inf ? [{id: 'I' + stamp(), date: due, amount: inf, reason: 'Price inflation', by: ME.name, at: new Date().toISOString()}] : [],
+          plan: varP ? [] : mouSchedule(total, mo, due, n), incs: inf ? [{id: 'I' + stamp(), date: due || vals.date || todayISO(), amount: inf, reason: 'Price inflation', by: ME.name, at: new Date().toISOString()}] : [],
           cols: MOU_DEFAULT_COLS.slice(), custom: [], cv: {}, createdBy: ME.name, createdAt: new Date().toISOString()};
         D.mou.push(sheet);
       } else Object.assign(sheet, {amount: bef, monthly: mo, firstDue: due, months: n, plan: plan2, incs: incs2});
-      closeDlg(); commit(s, [{type: 'add', what: m ? 'MOU changed' : 'MOU sheet created', label: `plot ${b.plot} · ${inr(total)} in ${n} months${inf ? ' · price inflation ' + inr(inf) : ''}`, cid: c.id}], m ? 'MOU saved' : 'MOU created', m ? null : '#/mou/' + sheet.id);
+      closeDlg(); commit(s, [{type: 'add', what: m ? 'MOU changed' : 'MOU sheet created', label: `plot ${b.plot} · ${inr(total)}${varP ? ' · variable payment (in batches)' : ' in ' + n + ' months'}${inf ? ' · price inflation ' + inr(inf) : ''}`, cid: c.id}], m ? 'MOU saved' : 'MOU created', m ? null : '#/mou/' + sheet.id);
       };
       if (!ds) return finish();
       const mops = [{op: 'patch', coll: 'clients', id: c.id, field: 'docStatus', value: ds, label: describe('clients', c)}], st = docStamps([[c, ds]], mops);
       return sendOps(mops).then(() => { setF('clients', c, 'docStatus', ds); st(); editedSet.add('clients|' + c.id + '|docStatus'); finish(); }).catch(e => err(e.message));
     });
   const $v = id => $('#' + id);
+  const isVar = () => /variable/i.test($v('mc_plan').value || '');
   const sum = () => { const tot = +$v('mc_total').value, n = parseInt($v('mc_n').value, 10), mo = +$v('mc_m').value, due = $v('mc_due').value;
+    document.querySelectorAll('#dlg [data-fixed]').forEach(l => { l.style.display = isVar() ? 'none' : ''; });
+    const intro = $v('mc_intro'); if (intro) { if (!intro.dataset.fixed) intro.dataset.fixed = intro.innerHTML;
+      intro.innerHTML = isVar() ? 'Variable payment: no monthly schedule is made. Price inflation is never added by the CRM — type it only when the office has agreed it with the client.' : intro.dataset.fixed; }
+    if (isVar()) { $v('mc_sum').innerHTML = `Variable payment: the client pays in batches — no monthly plan, no due dates. The sheet lists each payment and shows one Remaining amount${tot > 0 ? ' (' + inr(tot) + ' to start with)' : ''}.`; return; }
     $v('mc_sum').innerHTML = tot > 0 && n > 0 && mo > 0 && due ? `${n} months: ${n - 1} × ${inr(mo)} + last month ${inr(Math.max(0, tot - mo * (n - 1)))} · from ${dmy(due)} to ${dmy(addMonths(due, n - 1))}` : 'Fill in the boxes to see the schedule.'; };
   let busy = false; // a value set here also refreshes the ₹ line under its box (input event), without starting over
   const put = (id, v) => { const el = $v(id); if (String(el.value) === String(v)) return; el.value = v; busy = true; el.dispatchEvent(new Event('input', {bubbles: true})); busy = false; };
@@ -2219,7 +2304,7 @@ function mouEditDlg(bid) {
   const fromTotal = () => { if (busy) return; const a = R($v('mc_amt').value), t = R($v('mc_total').value); if (a > 0 && $v('mc_total').value !== '') put('mc_inf', Math.max(0, t - a) || ''); emi(); };
   $v('mc_amt').addEventListener('input', fromInf); $v('mc_inf').addEventListener('input', fromInf); $v('mc_total').addEventListener('input', fromTotal);
   $v('mc_n').addEventListener('input', emi); $v('mc_m').addEventListener('input', () => { if (busy) return; $v('mc_m').dataset.typed = '1'; sum(); });
-  ['change', 'input'].forEach(ev => $v('mc_due').addEventListener(ev, sum)); emi();
+  ['change', 'input'].forEach(ev => $v('mc_due').addEventListener(ev, sum)); $v('mc_plan').addEventListener('change', sum); emi();
 }
 // one month: plan (due date, amount) + the payment received for it
 function mouRowDlg(mid, n) {
@@ -3250,7 +3335,7 @@ function problems() {
 // Taking a hold from a site visit stays. (The server refuses these changes too.)
 function agentViewOnly(page) {
   const view = $('#view');
-  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-anjdp], [data-anjedit], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save], [data-mouedit], [data-mourow], [data-mouincdel], [data-mouaddm], [data-moucols]').forEach(el => el.remove());
+  view.querySelectorAll('[data-flow]:not([data-vid]), [data-del], [data-note], [data-mkrec], [data-reg], [data-anjpay], [data-anjdp], [data-anjedit], [data-addinc], [data-addcon], [data-ledger], [data-add], [data-save], [data-mouedit], [data-mourow], [data-moubatch], [data-mouincdel], [data-mouaddm], [data-moucols]').forEach(el => el.remove());
   if (page === 'client') view.querySelectorAll('[data-fu]').forEach(el => el.remove());
   if (page !== 'visits' && page !== 'visit' && page) view.querySelectorAll('.ed').forEach(el => el.classList.remove('ed')); // e.g. visit remarks inside a folder: view only there
   view.querySelectorAll('[data-flow=hold][data-vid]').forEach(el => { const v = IDX.visits[el.dataset.vid]; if (v && v.client) el.remove(); }); // a visit already in a folder: the admin adds the hold
@@ -3303,9 +3388,10 @@ document.addEventListener('click', e => {
   const ph = t.closest('[data-phase]'); if (ph) { const k = ph.dataset.phase, o = k === 'after' ? 'before' : 'after'; plotView[k] = !plotView[k]; if (!plotView[k] && !plotView[o]) plotView[o] = true; render(); return; }
   const rf = t.closest('[data-refund]'); if (rf) { toggleRefund(rf.dataset.refund); return; }
   const mt = t.closest('[data-mouopt]'); if (mt) { toggleMou(mt.dataset.mouopt); return; }
-  const mo = t.closest('[data-mouedit],[data-mourow],[data-mouincdel],[data-mouaddm],[data-moucols],[data-mouf]');
+  const mo = t.closest('[data-mouedit],[data-mourow],[data-moubatch],[data-mouincdel],[data-mouaddm],[data-moucols],[data-mouf]');
   if (mo) { e.preventDefault(); const d = mo.dataset;
     if (d.mouedit) mouEditDlg(d.mouedit); else if (d.mourow) { const [mid, n] = d.mourow.split('|'); mouRowDlg(mid, +n); }
+    else if (d.moubatch != null) { const [mid, pid] = d.moubatch.split('|'); mouBatchDlg(mid, pid || null); }
     else if (d.mouincdel) { const [mid, iid] = d.mouincdel.split('|'); mouIncDelDlg(mid, iid); } else if (d.mouaddm) mouAddMonth(d.mouaddm); else if (d.moucols) mouColsDlg(d.moucols);
     else if (d.mouf) { mouView.f = d.mouf; render(); } return; }
   const cs = t.closest('[data-csel]'); if (cs) { clientSel[cs.dataset.cid] = cs.dataset.csel; render(); return; }
