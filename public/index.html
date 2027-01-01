@@ -283,7 +283,7 @@ td.pcell,th.pcell{width:30px;padding-left:0!important;padding-right:6px!importan
 .vnotes{max-width:none;font-size:13px;gap:6px}.vnotes>div{white-space:normal;color:var(--ink)}
 .fu{display:inline-block;min-width:30px;text-align:center;font-size:11px;font-weight:600;padding:1px 6px;border-radius:9px;margin-right:2px;background:var(--accent-bg);color:var(--accent);vertical-align:1px}
 .newag{display:inline-flex;gap:4px;align-items:center}.newag input{width:150px;padding:4px 8px;font-size:13px}
-.fu.f0{background:var(--line);color:var(--ink2)}
+.fu.f0{background:var(--line);color:var(--ink2)}.fu.fl{background:var(--lapsed-bg);color:var(--lapsed)}
 .rcell{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .addq{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--accent);border-radius:6px;font:600 12px/1 inherit;padding:4px 7px;cursor:pointer;white-space:nowrap;opacity:.7}
 .addq:hover,tr:hover .addq{opacity:1;border-color:var(--accent)}
@@ -906,7 +906,8 @@ const clientFinal = c => { const v = clientPlots(c).map(pn => plotFinal(c, pn)).
 const NOTE_KINDS = ['Payment call', 'Call', 'Meeting / office visit', 'Other'];
 const clientNotes = c => {
   const out = [];
-  c.bookings.map(id => bookingById[id]).filter(Boolean).forEach(b => { if (b.remarks && String(b.remarks).trim()) out.push({date: b.holdDate || null, text: String(b.remarks).trim(), kind: 'At hold', plot: b.plot, hold: b}); });
+  c.bookings.map(id => bookingById[id]).filter(Boolean).forEach(b => { if (b.remarks && String(b.remarks).trim()) out.push({date: b.holdDate || null, text: String(b.remarks).trim(), kind: 'At hold', plot: b.plot, hold: b});
+    if (isLapsedBooking(b) && b.lapseReason && String(b.lapseReason).trim()) out.push({date: b.lapsedOn || null, text: String(b.lapseReason).trim(), kind: 'Lapsed', plot: b.plot, lapse: b, lcoll: 'bookings'}); });
   D.notes.filter(n => n.client === c.id && n.text).forEach(n => out.push({date: n.date || null, text: n.text, kind: n.kind || 'Call', by: n.by, note: n}));
   return out.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (!!a.note - !!b.note) || ((a.note || {}).sr || 0) - ((b.note || {}).sr || 0));
 };
@@ -918,6 +919,8 @@ const visitEntries = v => { const out = [], before = [];
     if (m) out.push({date: m[2] ? `${fuYear(m[4])}-${m[3]}-${m[2]}` : (v.date || null), text: (m[5] || '').trim(), kind: 'FU' + m[1], fu: +m[1], visit: v});
     else if (!out.length) before.push(x); else out[out.length - 1].text += ' · ' + x; });
   if (before.length) out.unshift({date: v.date || null, text: before.join(' · '), kind: 'Visit', fu: 0, visit: v});
+  // owner, Jan 2027: the reason typed when the visit was lapsed is a remark too (latest remark, Remarks table)
+  if (v.lapseReason && /lapsed|not interested/i.test(v.status || '')) out.push({date: v.lapsedOn || v.date || null, text: String(v.lapseReason).trim(), kind: 'Lapsed', fu: 0, visit: v, lapse: v, lcoll: 'visits'});
   return out.filter(e => e.text && e.text !== '—'); };
 const RANK = e => e.visit ? 0 : e.hold ? 1 : 2;
 const newest = list => list.map((e, i) => [e, i]).sort((a, b) => String(a[0].date || '').localeCompare(String(b[0].date || '')) || RANK(a[0]) - RANK(b[0]) || a[1] - b[1]).map(x => x[0]).pop() || null;
@@ -927,9 +930,9 @@ const visitRemark = v => v.client && clientById[v.client] ? clientRemark(clientB
 const SHORT_KIND = {'At hold': 'Hold', 'Payment call': 'Pay call', 'Meeting / office visit': 'Meeting'};
 function latestRemarkHtml(v) {
   const r = visitRemark(v);
-  if (!r || r.visit === v) return remarkHtml(v.remark); // its own visit note / follow-up: shown as before
+  if (!r || (r.visit === v && !r.lapse)) return remarkHtml(v.remark); // its own visit note / follow-up: shown as before
   const d = dmy(r.date);
-  const tag = r.fu ? `<span class="fu f${r.fu}">FU${r.fu}</span>` : `<span class="fu f0">${esc(SHORT_KIND[r.kind] || r.kind)}</span>`;
+  const tag = r.fu ? `<span class="fu f${r.fu}">FU${r.fu}</span>` : r.lapse ? '<span class="fu fl">Lapsed</span>' : `<span class="fu f0">${esc(SHORT_KIND[r.kind] || r.kind)}</span>`;
   return `<div class="rmk" title="${esc(r.kind + (r.date ? ' · ' + dmy(r.date) : '') + ': ' + remarkDisp(r.text))}"><div class="last">${tag} ${d ? `<span class="fu-d">${d}</span> ` : ''}${esc(remarkDisp(r.text))}</div></div>`;
 }
 const clientDate = c => { const ds = c.bookings.map(id => bookingById[id]).flatMap(b => [b.holdDate, b.dpDate, b.bookingDate]).filter(d => d && /^\d{4}-\d\d-\d\d/.test(d)).sort(); return ds.length ? ds[ds.length - 1] : null; };
@@ -1065,7 +1068,7 @@ function ed(coll, o, f, kind = 'text', opt = '', shown) {
   return `<span class="ed${lock ? ' locked' : ''}${edited ? ' edited' : ''}" data-e="${esc(coll)}|${esc(o.id)}|${esc(f)}|${kind}|${opt}"${lock ? ` data-lock="${esc(lock)}" title="${esc(lock)}"` : ''}>${disp}</span>`; // no "locked" / "from folder" tag (owner): the pencil form says why
 }
 const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-const FIELD_LABELS = {actualDate: 'Actual Dastavej Date', date: 'Date', name: 'Name', phone: 'Phone', by: 'Agent', status: 'Status', extra: 'Note', remark: 'Remark', docStatus: 'Document status',
+const FIELD_LABELS = {actualDate: 'Actual Dastavej Date', lapsedOn: 'Lapsed on', lapseReason: 'Why it lapsed', date: 'Date', name: 'Name', phone: 'Phone', by: 'Agent', status: 'Status', extra: 'Note', remark: 'Remark', docStatus: 'Document status',
   holdDate: 'Hold date', holdAmount: 'Hold amount', holdMode: 'Hold mode', bookingAmount: 'Booking amount', bookingMode: 'Booking mode', refundAmount: 'Refund amount', refundMode: 'Refund mode', dpMode: 'DP mode', refunded: 'Refund', finalAmount: 'Final amount', dpAmount: 'DP amount', dpDate: 'DP date',
   loan: 'Loan', loanBank: 'Bank', payName: 'Name', payRef: 'Reference no.', payBank: 'Bank name', loanAmount: 'Loan amount', emi: 'EMI', payment: 'Payment status', mou: 'MOU (old sheet)', mouOpted: 'MOU', mouPlan: 'MOU plan', mouNo: 'MOU number', mouStart: 'MOU start date', mouAmount: 'MOU amount', mouDate: 'MOU date', mouReceived: 'MOU received till now', mouRemaining: 'MOU remaining amount', mouTenure: 'MOU tenure', mouEmi: 'MOU EMI', deliveryDate: 'Dastavej delivery date', dastavejStatus: 'Dastavej status', maintenanceCheque: 'Maintenance cheque', outcome: 'Booking status',
   client: 'Client name', onlineCheque: 'Online / cheque', cash: 'Cash', fy: 'Financial year', kind: 'Type', vakilAmount: 'Vakil fee', vakilDate: 'Vakil date', maintenanceAmount: 'Maintenance deposit', maintenanceDate: 'Deposit date',
@@ -1970,16 +1973,16 @@ V.client = id => {
       .sort((a, b) => String(b[0].date || '').localeCompare(String(a[0].date || '')) || RANK(b[0]) - RANK(a[0]) || b[1] - a[1]).map(x => x[0])
       .filter((e, i, all) => !e.visit || all.findIndex(o => o.visit && o.kind === e.kind && o.date === e.date && o.text === e.text) === i); // two visits with the same note (one per plot): show it once
     const latest = notes[0];
-    const kindCell = n => (n === latest ? '<span class="badge b-sold" style="margin-right:6px">Latest</span>' : '') + (n.note ? ed('notes', n.note, 'kind', 'select', 'noteKind')
+    const kindCell = n => (n === latest ? '<span class="badge b-sold" style="margin-right:6px">Latest</span>' : '') + (n.lapse ? `<span class="badge b-lapsed">Lapsed</span>${n.plot ? ' <span class="muted">plot ' + esc(n.plot) + '</span>' : n.visit ? ' <span class="muted">site visit</span>' : ''}` : n.note ? ed('notes', n.note, 'kind', 'select', 'noteKind')
       : n.visit ? `<a data-go="#/visit/${n.visit.id}" style="cursor:pointer" title="Open the site visit">${n.fu ? `<span class="fu f${n.fu}">FU${n.fu}</span>${['', '', '', ' <span class="muted" style="font-size:12px">Sahil Bhai</span>', ' <span class="muted" style="font-size:12px">Pratik Sir</span>'][n.fu]}` : '<span class="fu f0">Visit</span> <span class="muted" style="font-size:12px">site visit</span>'}</a>`
       : `<span class="badge b-hold">At hold</span>${n.plot ? ' <span class="muted">plot ' + esc(n.plot) + '</span>' : ''}`);
     const notesT = notes.length ? tbl('notes-' + c.id, [
-      {k: 'date', label: 'Date', type: 'date', get: n => n.date, cell: n => n.note ? ed('notes', n.note, 'date', 'date') : n.visit ? (n.fu ? fd(n.date) : ed('visits', n.visit, 'date', 'date')) : ed('bookings', n.hold, 'holdDate', 'date')},
-      {k: 'kind', label: 'Type', get: n => n === latest ? 'Latest' : n.note ? (n.kind || 'Call') : n.visit ? (n.fu ? 'FU' + n.fu : 'Site visit') : 'At hold', cell: kindCell},
-      {k: 'text', label: 'What the client said', nofilter: true, get: n => n.text, cell: n => n.note ? ed('notes', n.note, 'text')
+      {k: 'date', label: 'Date', type: 'date', get: n => n.date, cell: n => n.lapse ? ed(n.lcoll, n.lapse, 'lapsedOn', 'date') : n.note ? ed('notes', n.note, 'date', 'date') : n.visit ? (n.fu ? fd(n.date) : ed('visits', n.visit, 'date', 'date')) : ed('bookings', n.hold, 'holdDate', 'date')},
+      {k: 'kind', label: 'Type', get: n => n === latest ? 'Latest' : n.lapse ? 'Lapsed' : n.note ? (n.kind || 'Call') : n.visit ? (n.fu ? 'FU' + n.fu : 'Site visit') : 'At hold', cell: kindCell},
+      {k: 'text', label: 'What the client said', nofilter: true, get: n => n.text, cell: n => n.lapse ? ed(n.lcoll, n.lapse, 'lapseReason', 'text', '', `<span${n === latest ? ' style="font-weight:600"' : ''}>${esc(n.text)}</span>`) : n.note ? ed('notes', n.note, 'text')
         : n.visit ? ed('visits', n.visit, 'remark', 'text', '', `<span${n === latest ? ' style="font-weight:600"' : ''}>${esc(n.text)}</span>`)
         : ed('bookings', n.hold, 'remarks', 'text', '', `<span${n === latest ? ' style="font-weight:600"' : ''}>${esc(n.text)}</span>`)},
-      {k: 'by', label: 'Added by / agent', get: n => n.by || (n.visit ? n.visit.by : n.hold ? n.hold.by : null) || null}], notes, {noun: 'remarks'}).html
+      {k: 'by', label: 'Added by / agent', get: n => n.by || (n.visit ? n.visit.by : n.hold ? n.hold.by : n.lapse ? n.lapse.by : null) || null}], notes, {noun: 'remarks'}).html
       : '<p class="muted" style="margin:0 0 6px">No remarks yet. After each payment call, add what the client said.</p>';
     const fuVisit = [...fvs].sort(byVisitDate).pop();
     const remarksBlock = `<div class="row" style="justify-content:space-between;align-items:center;margin:6px 0 8px"><h2 style="font-size:15px;margin:0">Remarks</h2><div class="row" style="gap:8px">${fuVisit ? `<button class="btn small" type="button" data-fu="${esc(fuVisit.id)}" title="Add a follow-up to the site visit">+ Add follow-up</button>` : ''}<button class="btn small" data-note="${esc(id)}">+ Add remark</button></div></div>${notesT}`;
