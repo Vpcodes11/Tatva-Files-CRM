@@ -13,7 +13,7 @@ with sync_playwright() as p:
     get = lambda pg, path: pg.evaluate(f"fetch('{path}').then(async r => [r.status, await r.text()])")
     post = lambda pg, path: pg.evaluate(f"fetch('{path}', {{method: 'POST', headers: {{'content-type': 'application/json'}}, body: '{{}}'}}).then(async r => [r.status, await r.text()])")
     st, body = get(a, '/api/backups'); r = json.loads(body)
-    ok(st == 200 and len(r['backups']) >= 1 and r['backups'][-1]['note'] == 'First backup', 'a first backup was made by itself (%d kept)' % len(r['backups']))
+    ok(st == 200 and len(r['backups']) >= 1 and (r['backups'][-1]['note'] == 'First backup' or r['backups'][-1]['note'].startswith('Before the one-time Document status update')), 'a first backup was made by itself (%d kept)' % len(r['backups']))
     # the nightly job (cron) makes a backup
     n0 = len(r['backups']); urllib.request.urlopen(U + 'cdn-cgi/handler/scheduled?cron=0+21+*+*+*').read(); a.wait_for_timeout(1500)
     r = json.loads(get(a, '/api/backups')[1]); ok(len(r['backups']) == n0 + 1 and r['backups'][0]['kind'] == 'daily' and r['backups'][0]['n_records'] == r['live'], 'the nightly job made a full backup (%d records)' % r['backups'][0]['n_records'])

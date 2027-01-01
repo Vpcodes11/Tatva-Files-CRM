@@ -41,6 +41,7 @@ async function ensureSchema(env) {
   await migratePayModes(env);
   await migrateMouOpted(env);
   await migrateDocStatusMou(env);
+  await migrateDocStatusAuto(env);
   await migrateAnjaneeName(env);
   await migrateSessionLength(env);
   if (!(await env.DB.prepare('SELECT COUNT(*) AS n FROM backups').first('n')) && (await env.DB.prepare('SELECT COUNT(*) AS n FROM records').first('n'))) await makeBackup(env, 'manual', 'First backup', 'automatic');
@@ -77,6 +78,51 @@ async function migrateAnjaneeName(env) {
 // One-time change (QA BUG-004, Dec 2026): a client whose MOU is filled in (a booking with MOU Opted and an MOU date or
 // number) but whose Document status still says "MOU not done" (or nothing) gets "MOU done", so the folder doesn't say
 // "MOU not done" while refusing to lapse the plot because the MOU is done. Logged in Edit history (undoable).
+// One-time catch-up (owner, Jan 2027: "Update all folders now"): every folder's Document status is moved forward to
+// what its MOU / dastavej details say, with the same rules as the screen (autoDocStage in index.html): MOU sheet or MOU
+// date / number → MOU done; Date of dastavej or Actual Dastavej Date → Dastavej Ready at Office (Loan Case with a loan);
+// delivery date → Dastavej Delivered. Least advanced booked plot decides, only forward, "Without dastavej" and unknown
+// values left alone. A backup is made first; every change is an Edit history row (undoable), dated in docDates.
+const DOC_RANK_S = {'mou not done': 0, 'mou done': 1, 'dastavej draft': 2, 'dastavej draft at naroda office': 3, 'dastavej ready at office': 4, 'dastavej ready at office (loan case)': 4,
+  'dastavej pending at office': 4, 'dastavej done': 5, 'dastavej delivered': 6, 'dastavej done & sent': 6};
+const docRankS = st => !st ? -1 : DOC_RANK_S[String(st).trim().toLowerCase()] ?? null;
+function docTargets(recs) {
+  const by = coll => recs.filter(r => r.coll === coll);
+  const bks = Object.fromEntries(by('bookings').map(r => [r.id, r.data])), dv = Object.fromEntries(by('dastavej').map(r => [r.id, r.data]));
+  const owner = Object.fromEntries(by('plotOwners').map(r => [r.id, r.data])), sheets = new Set(by('mou').map(r => r.data && r.data.bid));
+  const out = [];
+  for (const {data: c} of by('clients')) {
+    if (!c || !c.id) continue;
+    const st = (c.bookings || []).map(id => bks[id]).filter(b => b && /convert|^booked$/i.test(b.outcome || '') && b.plot && owner[b.plot] === c.id).map(b => {
+      const d = dv[b.plot];
+      if (d && d.deliveryDate) return 'Dastavej Delivered';
+      if (d && (d.actualDate || d.date)) return /avail/i.test(b.loan || '') && !/not/i.test(b.loan || '') ? 'Dastavej Ready at Office (Loan Case)' : 'Dastavej Ready at Office';
+      if (b.mouOpted === 'Opted' && (b.mouDate || b.mouNo || sheets.has(b.id))) return 'MOU done';
+      return 'MOU not done';
+    });
+    if (!st.length) continue;
+    const target = st.reduce((lo, x) => docRankS(x) < docRankS(lo) ? x : lo), cur = docRankS(c.docStatus);
+    if (cur != null && docRankS(target) > cur) out.push([c, target]);
+  }
+  return out;
+}
+async function migrateDocStatusAuto(env) {
+  if (await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_doc_auto'").first('value')) return;
+  const recs = (await env.DB.prepare("SELECT coll, id, data FROM records WHERE coll IN ('clients', 'bookings', 'dastavej', 'plotOwners', 'mou')").all()).results
+    .map(r => { try { return {coll: r.coll, id: r.id, data: JSON.parse(r.data)}; } catch (e) { return {coll: r.coll, id: r.id, data: null}; } });
+  const list = docTargets(recs), stmts = [];
+  if (list.length) await makeBackup(env, 'manual', 'Before the one-time Document status update (' + list.length + ' folders)', 'automatic');
+  const day = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); // today in India
+  for (const [c, st] of list) {
+    const old = c.docStatus ?? null; c.docStatus = st; c.docDates = {...(c.docDates || {}), [st]: day};
+    stmts.push(env.DB.prepare("UPDATE records SET data = ?, updated_at = ?, updated_by = 'update' WHERE coll = 'clients' AND id = ?").bind(JSON.stringify(c), now(), c.id));
+    stmts.push(env.DB.prepare("INSERT INTO edits (coll, rec_id, field, old, new, label, user_name, role) VALUES ('clients', ?, 'docStatus', ?, ?, ?, 'CRM update', 'Super admin')")
+      .bind(c.id, JSON.stringify(old), JSON.stringify(st), String(c.name || '') + ' · set by the CRM (one-time update of all folders)'));
+  }
+  stmts.push(env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migr_doc_auto', ?)").bind(String(list.length)));
+  stmts.push(env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'"));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
 async function migrateDocStatusMou(env) {
   if (await env.DB.prepare("SELECT value FROM meta WHERE key = 'migr_doc_mou'").first('value')) return;
   const bks = (await env.DB.prepare("SELECT id, data FROM records WHERE coll = 'bookings'").all()).results.map(r => JSON.parse(r.data));
