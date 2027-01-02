@@ -338,6 +338,7 @@ async function lapseRefusal(env, cur, next, getRec) {
 // folder, its hold booking and hold payment, and the plot going from available to Hold). Nothing else: client folders,
 // plots and the office modules are view-only for agents.
 const AGENT_NO = 'Agents can add and edit site visits and take a hold from a site visit. Everything else is done by an Admin.';
+const okPhone = v => /^\d{10}$/.test(v) || (m => !!m && m[1].length + m[2].length <= 15 && (m[1] !== '1' || m[2].length === 10))(/^\+(\d{1,3}) (\d{4,14})$/.exec(v));
 async function agentRefusal(ops, getRec) {
   // A new client folder, its hold booking and its hold payment are only accepted together, as one new hold
   // (step 'hold'); never a payment or booking added to an existing folder (audit, Dec 2026).
@@ -576,8 +577,9 @@ async function apiOps(env, req, user) {
         }
       }
       // QA BUG-001: a phone number typed with the pencil must be 10 digits (old sheet values are left as they are)
-      if (['visits', 'clients'].includes(op.coll) && op.field === 'phone' && op.value != null && op.value !== '' && !op.undoOf && !/^\d{10}$/.test(String(op.value)))
-        return fail(400, 'Phone number should have 10 digits.');
+      // Jan 2027: or a foreign number "+<1-3 digit code> <number>", 15 digits at most (+1 = 10 digits)
+      if (['visits', 'clients'].includes(op.coll) && op.field === 'phone' && op.value != null && op.value !== '' && !op.undoOf && !okPhone(String(op.value)))
+        return fail(400, 'Phone number should have 10 digits (India), or + country code and number (e.g. +971 501234567).');
       // QA (Dec 2026): a visit not in a client folder cannot be marked Booked by hand — Booked comes only from booking a
       // plot (hold → Booked in the folder). Undoing an edit may put back an old value.
       if (op.coll === 'visits' && op.field === 'status' && !cur.client && !op.undoOf && isConvertedVisitStatus(op.value) && !isConvertedVisitStatus(cur.status))

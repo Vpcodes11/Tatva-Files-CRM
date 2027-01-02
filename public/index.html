@@ -220,6 +220,7 @@ tfoot td{font-weight:700;border-bottom:none}
 .ed{display:inline-flex;align-items:center;gap:4px}
 .pen{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;border:none;background:none;color:var(--ink3);cursor:pointer;opacity:.45;padding:0;flex:none}
 .pen svg{width:13px;height:13px}
+.phbox{display:flex;gap:6px;align-items:stretch}.phbox select{flex:0 0 118px;min-width:0}.phbox .ccx{flex:0 0 64px;min-width:0}.phbox input:last-child{flex:1 1 auto;min-width:0}
 .psub .mouedit{margin-left:10px;text-transform:none;letter-spacing:0}.psub .pen.pen-big{width:auto;height:32px;padding:0 14px;gap:6px;display:inline-flex;align-items:center;margin-left:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--accent);opacity:1;font:600 13px var(--font);text-transform:none;letter-spacing:0;vertical-align:middle}
 .psub .pen.pen-big svg{width:15px;height:15px}.psub .pen.pen-big::after{content:'Edit'} /* the word is drawn, so it is not part of the heading's text */.psub .pen.pen-big:hover{background:var(--soft);border-color:var(--accent)}
 tr:hover .pen,.card h2 .pen,.psub .pen,.stat .pen,.pen:focus{opacity:.85}
@@ -1218,11 +1219,12 @@ document.addEventListener('click', e => {
     detGroups(fields).forEach(({mf, dets}) => { const keep = detailsFor($('#' + mf.nm).value).map(d => d[0]);
       dets.filter(x => !keep.includes(x.f) && getF(x.coll, x.o, x.f)).forEach(x => { const c = changes.find(c => c.x === x); if (c) c.nv = null; else changes.push({x, nv: null}); }); });
     // boxes that must not be emptied (QA BUG-014: a visit's agent; also its date and name, as in the Add visit form)
-    // QA BUG-001: a phone number is 10 digits (spaces, dashes and a leading +91 / 0 are dropped); anything else is refused
-    for (const ch of changes) if (['visits', 'clients'].includes(ch.x.coll) && ch.x.f === 'phone' && ch.nv != null) {
-      const d = String(ch.nv).replace(/[\s\-().]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '');
-      if (!/^\d{10}$/.test(d)) { $('#dlg_err').textContent = 'Phone number should have 10 digits (e.g. 9824012345).'; return; }
-      ch.nv = d; if (String(getF(ch.x.coll, ch.x.o, 'phone') ?? '') === d) changes.splice(changes.indexOf(ch), 1);
+    // QA BUG-001 + any country (Jan 2027): India = 10 digits (spaces, dashes, a leading +91 / 0 dropped); another country
+    // = "+code number" (e.g. +971 501234567); anything else is refused
+    for (const ch of changes) if (['visits', 'clients'].includes(ch.x.coll) && ch.x.f === 'phone' && ch.nv != null && ch.nv !== '') {
+      const r = normPhone(ch.nv);
+      if (r.error || !r.value) { $('#dlg_err').textContent = 'Phone: ' + (r.error || 'type the number') + ' A foreign number starts with + and its country code, e.g. +971 501234567.'; return; }
+      const d = r.value; ch.nv = d; if (String(getF(ch.x.coll, ch.x.o, 'phone') ?? '') === d) changes.splice(changes.indexOf(ch), 1);
     }
     const MUST = {visits: {by: 'Choose at least one agent.', date: 'Enter the visit date.', name: 'Enter the visitor name.'}};
     const empty = changes.find(({x, nv}) => (MUST[x.coll] || {})[x.f] && (nv == null || nv === ''));
@@ -1287,7 +1289,11 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches && e.target.matches('button,[tabindex]')) return; // Enter on Cancel / a chip / a tile = that button, not Save
   if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.closest && e.target.closest('.dlg')) { e.preventDefault(); runDlgSave(); }
 }, true);
-document.addEventListener('input', e => { if (e.target.id === 'nv_phone') visitDupHint(); });
+document.addEventListener('input', e => { if (e.target.id === 'nv_phone' || e.target.id === 'nv_phone_ccx') visitDupHint(); });
+document.addEventListener('change', e => {
+  const sel = e.target.closest && e.target.closest('.phbox select'); // any phone box: show the code box for "Other code…"
+  if (sel) { const box = sel.parentNode; box.querySelector('.ccx').hidden = sel.value !== 'other'; box.querySelector('input:last-child').placeholder = sel.value === '91' ? '10-digit mobile' : 'Number without the code'; }
+  if (e.target.id === 'nv_phone_cc') visitDupHint(); });
 function describe(coll, o) {
   return {visits: () => 'Visit · ' + (o.name || ''), bookings: () => 'Booking · ' + (o.client || '') + ' · plot ' + (o.plot || ''), payments: () => 'Payment · ' + (o.text || '').slice(0, 40),
     clients: () => 'Client · ' + o.name, plots: () => 'Plot ' + o.no, expenses: () => 'Expense · ' + (o.particulars || ''), landowners: () => 'Sold plot · ' + (o.owner || ''),
@@ -1526,7 +1532,7 @@ const openAddVisit = () => {
   const chips = (name, list, on) => `<div class="chips" data-group="${name}">${list.map(x => `<button type="button" class="chip${x === on ? ' on' : ''}" data-chip="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   openDlg('Register a site visit', 'Every visitor is registered here first. It goes to the top of the Site visits list.', `
   <div class="sec">Visitor</div>
-  <div class="g2"><label>Name *<input id="nv_name" placeholder="Full name"></label><label>Phone<input id="nv_phone" inputmode="numeric" maxlength="14" placeholder="10-digit mobile"></label></div>
+  <div class="g2"><label>Name *<input id="nv_name" placeholder="Full name"></label><label>Phone${phoneBox('nv_phone', '')}</label></div>
   <div id="nv_dup"></div>
   <div class="sec">Visit</div>
   <label>Visit date *<input type="date" id="nv_date" value="${today}" style="max-width:220px"></label>
@@ -1656,14 +1662,15 @@ function flowDlg(ds) {
     const free = freePlots();
     openDlg('Take hold on a plot', v ? 'From the site visit of ' + esc(v.name || '') + ' · ' + fd(v.date) : 'For ' + esc(nm), `
     ${c0 ? `<div class="note" style="margin:0">This will be added to the existing client folder <b>${esc(c0.name)}</b>.</div>` : ''}
-    <div class="g2"><label>Client name *<input id="fh_name" value="${esc(nm)}"${c0 ? ' disabled' : ''}></label><label>Phone<input id="fh_phone" value="${esc(ph)}" inputmode="numeric" maxlength="14"${c0 ? ' disabled' : ''}></label></div>
+    <div class="g2"><label>Client name *<input id="fh_name" value="${esc(nm)}"${c0 ? ' disabled' : ''}></label><label>Phone${phoneBox('fh_phone', ph, !!c0)}</label></div>
     <div id="fh_match"></div>
     <label>Plot * <span class="muted">(only plots that are still unsold: ${free.length})</span><select id="fh_plot" data-plotpick><option value="">Choose a plot</option>${free.map(p => `<option value="${esc(p.no)}">Plot ${esc(p.no)}${p.area ? ' · ' + p.area + ' sq yd' : ''}</option>`).join('')}</select></label>
     <div class="g2"><label>Hold amount<input id="fh_amt" type="text" inputmode="numeric" class="amt" autocomplete="off" value="${SET().holdAmount}"></label><label>Hold date *<input id="fh_date" type="date" value="${today()}"></label></div>
     <div class="g2"><label>Paid by${modeSel('fh_mode', 'Cash')}</label><span></span></div><label>Agent <span class="muted">(choose one or more)</span>${agentChips(v ? v.by : '', 'fh_by')}</label>
     <label>Note<input id="fh_note" placeholder="Optional"></label>`, 'Save hold', () => {
-      const name = c0 ? c0.name : $('#fh_name').value.trim(); const phone = c0 ? c0.phone : $('#fh_phone').value.replace(/\D/g, '') || null;
-      if (!name) return err('Enter the client name.'); if (phone && phone.length !== 10) return err('Phone number should have 10 digits.');
+      const fph = c0 ? {value: c0.phone} : readPhone('fh_phone'); if (fph.error) return err(fph.error);
+      const name = c0 ? c0.name : $('#fh_name').value.trim(); const phone = fph.value || null;
+      if (!name) return err('Enter the client name.');
       const plot = $('#fh_plot').value; if (!plot) return err('Choose the plot.'); if (!$('#fh_date').value) return err('Enter the hold date.');
       const match = !c0 && phone ? D.clients.find(x => x.phone === phone) : null; const target = c0 || match;
       const s = stamp();
@@ -1671,8 +1678,8 @@ function flowDlg(ds) {
         bid: 'BN' + s, bsr: maxSr(D.bookings) + 1, pid: 'PN' + s, psr: maxSr(D.payments) + 1, plot, amount: num('#fh_amt'), date: $('#fh_date').value, mode: $('#fh_mode').value, det: modeVals('fh_mode'), by: chipVals('fh_by').join(', ') || null, visitDate: v ? v.date : null, note: $('#fh_note').value.trim() || null};
       runFlow(f, 'Plot ' + plot + ' is now on hold for ' + name, '#/client/' + f.cid);
     }, true);
-    const hint = () => { const d = ($('#fh_phone').value || '').replace(/\D/g, ''); const m = !c0 && d.length === 10 && D.clients.find(x => x.phone === d); $('#fh_match').innerHTML = m ? `<div class="warn">This number is already the client <b>${esc(m.name)}</b>. The hold will go into that folder.</div>` : ''; };
-    if (!c0) { $('#fh_phone').addEventListener('input', hint); hint(); }
+    const hint = () => { const d = readPhone('fh_phone').value; const m = !c0 && d && D.clients.find(x => x.phone === d); $('#fh_match').innerHTML = m ? `<div class="warn">This number is already the client <b>${esc(m.name)}</b>. The hold will go into that folder.</div>` : ''; };
+    if (!c0) { $('#fh_phone').addEventListener('input', hint); phoneWire('fh_phone', hint); hint(); }
   } else if (ds.flow === 'book') {
     const b = bookingById[ds.bid]; const c = clientById[ds.cid]; const pl = D.plots[b.plot];
     const vlist = D.visits.filter(x => x.client === c.id).sort((a, z) => String(z.date || '').localeCompare(String(a.date || '')));
@@ -1783,9 +1790,58 @@ function dealFields() {
   const deal = k === 'Hold' || k === 'Book';
   box.style.display = deal ? 'grid' : 'none'; $('#nv_holdf').style.display = k === 'Hold' ? '' : 'none'; $('#nv_bookf').style.display = k === 'Book' ? '' : 'none';
 }
+// ---------- phone numbers from any country (owner, Jan 2027: "we get all type of clients") ----------
+// India stays a plain 10-digit number (saved as before, e.g. 9824012345). Any other country is saved as
+// "+<code> <number>" (e.g. "+971 501234567"): the code has 1, 2 or 3 digits, the number 4–14 digits, 15 digits at most
+// in all (the world standard); the USA / Canada (+1) need 10 digits.
+const CC_LIST = [['91', 'India'], ['971', 'UAE'], ['1', 'USA / Canada'], ['44', 'UK'], ['61', 'Australia'], ['64', 'New Zealand'], ['65', 'Singapore'],
+  ['966', 'Saudi Arabia'], ['974', 'Qatar'], ['965', 'Kuwait'], ['968', 'Oman'], ['973', 'Bahrain'], ['977', 'Nepal'], ['880', 'Bangladesh'], ['94', 'Sri Lanka'],
+  ['975', 'Bhutan'], ['960', 'Maldives'], ['60', 'Malaysia'], ['66', 'Thailand'], ['62', 'Indonesia'], ['63', 'Philippines'], ['852', 'Hong Kong'], ['86', 'China'],
+  ['81', 'Japan'], ['82', 'South Korea'], ['49', 'Germany'], ['33', 'France'], ['39', 'Italy'], ['34', 'Spain'], ['31', 'Netherlands'], ['41', 'Switzerland'],
+  ['353', 'Ireland'], ['46', 'Sweden'], ['47', 'Norway'], ['45', 'Denmark'], ['7', 'Russia'], ['90', 'Turkey'], ['27', 'South Africa'], ['254', 'Kenya'],
+  ['255', 'Tanzania'], ['256', 'Uganda'], ['234', 'Nigeria'], ['20', 'Egypt'], ['55', 'Brazil'], ['52', 'Mexico']];
+const CC_SET = new Set(CC_LIST.map(x => x[0]));
+// check a code + number; returns {value} (what is saved) or {error}
+function phoneCheck(cc, num) {
+  cc = String(cc || '').replace(/\D/g, ''); num = String(num || '').replace(/\D/g, '');
+  if (!num) return {value: null};
+  if (!cc || cc === '91') {
+    if (num.length === 12 && num.startsWith('91')) num = num.slice(2); else if (num.length === 11 && num.startsWith('0')) num = num.slice(1);
+    return /^\d{10}$/.test(num) ? {value: num} : {error: 'An Indian number should have 10 digits (e.g. 9824012345). For another country choose its code first.'};
+  }
+  if (!/^\d{1,3}$/.test(cc)) return {error: 'The country code has 1 to 3 digits (e.g. 1, 44, 971).'};
+  if (num.startsWith('0') && num.length > 4) num = num.replace(/^0+/, ''); // a leading 0 is not dialled from abroad
+  if (cc === '1' && num.length !== 10) return {error: 'A USA / Canada number (+1) has 10 digits.'};
+  if (num.length < 4 || num.length > 14 || cc.length + num.length > 15) return {error: `The number after +${cc} doesn't look right (${num.length} digits). Type it without the country code.`};
+  return {value: '+' + cc + ' ' + num};
+}
+// a phone typed as one piece of text (the pencil): "98240 12345", "+91 98240 12345", "+971 50 123 4567", "00971501234567"
+function normPhone(text) {
+  let t = String(text || '').trim().replace(/^00(?=\d)/, '+'); if (!t) return {value: null};
+  if (!/\d/.test(t)) return {error: 'An Indian number should have 10 digits (e.g. 9824012345).'};
+  if (!t.startsWith('+')) return phoneCheck('91', t);
+  const sp = /^\+(\d{1,3})[\s-]+(.+)$/.exec(t); if (sp) return phoneCheck(sp[1], sp[2]);
+  const d = t.replace(/\D/g, '');
+  for (const n of [3, 2, 1]) if (CC_SET.has(d.slice(0, n))) return phoneCheck(d.slice(0, n), d.slice(n));
+  return {error: 'Put a space after the country code, e.g. +971 501234567.'};
+}
+// the phone box of a form: country code picker (India first) + the number
+function phoneBox(id, value, disabled) {
+  const v = String(value || ''), m = /^\+(\d{1,3}) (\d+)$/.exec(v), cc = m ? m[1] : '91', known = CC_SET.has(cc), dis = disabled ? ' disabled' : '';
+  return `<span class="phbox"><select id="${id}_cc" aria-label="Country code"${dis}>${CC_LIST.map(([c, n]) => `<option value="${c}"${known && c === cc ? ' selected' : ''}>+${c} ${esc(n)}</option>`).join('')}<option value="other"${known ? '' : ' selected'}>Other…</option></select>`
+    + `<input id="${id}_ccx" class="ccx" inputmode="numeric" maxlength="3" placeholder="code" aria-label="Country code"${known ? ' hidden' : ''} value="${known ? '' : esc(cc)}"${dis}>`
+    + `<input id="${id}" inputmode="tel" maxlength="18" placeholder="${cc === '91' ? '10-digit mobile' : 'Number without the code'}" value="${esc(m ? m[2] : v)}"${dis}></span>`;
+}
+function phoneWire(id, onChange) {
+  const sel = $('#' + id + '_cc'), x = $('#' + id + '_ccx'); if (!sel) return;
+  sel.addEventListener('change', () => onChange && onChange()); x.addEventListener('input', () => onChange && onChange());
+}
+const readPhone = id => { const sel = $('#' + id + '_cc'); const cc = !sel ? '91' : sel.value === 'other' ? ($('#' + id + '_ccx').value || '') : sel.value;
+  if (sel && sel.value === 'other' && !String(cc).replace(/\D/g, '') && $('#' + id).value.replace(/\D/g, '')) return {error: 'Type the country code (1 to 3 digits).'};
+  return phoneCheck(cc, $('#' + id).value); };
 function visitDupHint() {
-  const ph = ($('#nv_phone') || {}).value; const d = ph ? ph.replace(/\D/g, '') : ''; const box = $('#nv_dup'); if (!box) return;
-  const m = d.length === 10 ? D.visits.filter(v => v.phone === d) : [];
+  const box = $('#nv_dup'); if (!box || !$('#nv_phone')) return; const d = readPhone('nv_phone').value;
+  const m = d ? D.visits.filter(v => v.phone === d) : [];
   box.innerHTML = m.length ? `<div class="warn">This number already has ${m.length} visit${m.length > 1 ? 's' : ''}: ${m.slice(0, 3).map(v => `<a data-go="#/visit/${v.id}">${esc(v.name || 'visit')} · ${fd(v.date)}</a>`).join(', ')}${m.length > 3 ? '…' : ''}. You can still save it as a new visit.</div>` : '';
 }
 V.visit = id => {
@@ -3473,10 +3529,10 @@ function undo(i) {
 }
 function saveNew(kind) {
   if (kind === 'visit') {
-    const name = $('#nv_name').value.trim(), phone = $('#nv_phone').value.replace(/\D/g, '');
+    const name = $('#nv_name').value.trim(), ph = readPhone('nv_phone'), phone = ph.value || '';
     const err = m => { $('#dlg_err').textContent = m; };
     if (!name) return err('Enter the visitor name.');
-    if (phone && phone.length !== 10) return err('Phone number should have 10 digits.');
+    if (ph.error) return err(ph.error);
     if (!$('#nv_date').value) return err('Enter the visit date.');
     const agents = chipVals('agents'); if (!agents.length) return err('Choose at least one agent.');
     const pick = ($('#dlg .chips[data-group=deal] .chip.on') || {dataset: {}}).dataset.chip || 'Follow up';
